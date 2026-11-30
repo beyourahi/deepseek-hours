@@ -23,7 +23,6 @@ import { test } from 'node:test';
 
 /**
  * @typedef {object} DshParamShape
- * @property {string | null} family
  * @property {number | null} atMs
  */
 
@@ -138,21 +137,63 @@ test('dshNextSwitch handles year rollover and a Dhaka/UTC date mismatch', functi
   const utcSunday2000 = Date.parse('2026-11-29T20:00:00Z');
   assert.equal(api.dshIsPeak(utcSunday2000), false);
   assert.equal(api.dshNextSwitch(utcSunday2000), MON_0700);
-  assert.equal(api.dshFormatSwitch(MON_0700, utcSunday2000), '7:00 AM');
+  assert.equal(api.dshFormatSwitch(MON_0700, utcSunday2000), '7 AM');
 });
 
 test('dshFormatClock renders 12-hour Dhaka time', function () {
-  assert.equal(api.dshFormatClock(MON_0700), '7:00 AM');
-  assert.equal(api.dshFormatClock(MON_1000), '10:00 AM');
-  assert.equal(api.dshFormatClock(MON_1200), '12:00 PM');
-  assert.equal(api.dshFormatClock(MON_1600), '4:00 PM');
+  assert.equal(api.dshFormatClock(MON_0700), '7 AM');
+  assert.equal(api.dshFormatClock(MON_1000), '10 AM');
+  assert.equal(api.dshFormatClock(MON_1200), '12 PM');
+  assert.equal(api.dshFormatClock(MON_1600), '4 PM');
   assert.equal(api.dshFormatClock(Date.parse('2026-11-30T18:05:00Z')), '12:05 AM');
+  assert.equal(api.dshFormatClock(Date.parse('2026-11-30T18:00:00Z')), '12 AM');
+  assert.equal(api.dshFormatClock(Date.parse('2026-12-01T07:30:00Z')), '1:30 PM');
 });
 
-test('dshFormatSwitch prefixes the weekday only across Dhaka days', function () {
-  assert.equal(api.dshFormatSwitch(MON_1000, MON_0700), '10:00 AM');
-  assert.equal(api.dshFormatSwitch(MON_NEXT_0700, FRI_1600), 'Mon 7:00 AM');
-  assert.equal(api.dshFormatSwitch(TUE_0700, MON_1600), 'Tue 7:00 AM');
+test('dshFormatSwitch uses relative day words', function () {
+  assert.equal(api.dshFormatSwitch(MON_1000, MON_0700), '10 AM');
+  assert.equal(api.dshFormatSwitch(MON_0700, Date.parse('2026-11-29T20:00:00Z')), '7 AM');
+  assert.equal(api.dshFormatSwitch(TUE_0700, MON_1600), 'tomorrow 7 AM');
+  assert.equal(api.dshFormatSwitch(MON_NEXT_0700, Date.parse('2026-12-06T06:00:00Z')), 'tomorrow 7 AM');
+  assert.equal(
+    api.dshFormatSwitch(MON_NEXT_0700, Date.parse('2026-12-05T06:00:00Z')),
+    'day after tomorrow 7 AM'
+  );
+  assert.equal(api.dshFormatSwitch(MON_NEXT_0700, FRI_1600), 'Mon 7 AM');
+  assert.equal(api.dshFormatSwitch(MON_NEXT_0700, Date.parse('2026-12-04T17:59:59.999Z')), 'Mon 7 AM');
+  assert.equal(api.dshFormatSwitch(Date.parse('2026-11-30T14:00:00Z'), MON_1000), 'tonight 8 PM');
+  assert.equal(
+    api.dshFormatSwitch(Date.parse('2026-12-01T14:30:00Z'), MON_1000),
+    'tomorrow night 8:30 PM'
+  );
+});
+
+test('every reachable footer label is one of the allowed phrases', function () {
+  const allowed = /^(?:(?:tomorrow|day after tomorrow) )?(?:7|10|12|4) (?:AM|PM)$|^Mon 7 AM$/;
+  const instants = [];
+  const end = MON_0600 + 7 * DAY_MS;
+  for (let ms = MON_0600; ms <= end; ms += 900000) {
+    instants.push(ms);
+  }
+  const nextSwitches = new Set(instants.map(function (ms) {
+    return api.dshNextSwitch(ms);
+  }));
+  for (const nextMs of nextSwitches) {
+    instants.push(nextMs - 1);
+  }
+  const labels = instants.map(function (ms) {
+    return api.dshStatus(ms).nextLabel;
+  });
+  let longest = '';
+  for (const label of labels) {
+    assert.ok(allowed.test(label), 'unexpected footer label ' + label);
+    assert.equal(label.includes(':00'), false, 'round minutes must drop :00: ' + label);
+    assert.equal(label.includes('night'), false, 'no night wording for reachable instants: ' + label);
+    if (label.length > longest.length) {
+      longest = label;
+    }
+  }
+  assert.equal(longest, 'day after tomorrow 7 AM');
 });
 
 test('dshStatus reports peak and off-peak states consistently', function () {
@@ -162,7 +203,7 @@ test('dshStatus reports peak and off-peak states consistently', function () {
     label: 'Peak',
     short: '2x',
     nextMs: MON_1000,
-    nextLabel: '10:00 AM',
+    nextLabel: '10 AM',
     nextPeak: false
   });
   assert.deepEqual(plain(api.dshStatus(MON_1000)), {
@@ -171,7 +212,7 @@ test('dshStatus reports peak and off-peak states consistently', function () {
     label: 'Off-Peak',
     short: '1x',
     nextMs: MON_1200,
-    nextLabel: '12:00 PM',
+    nextLabel: '12 PM',
     nextPeak: true
   });
 });
@@ -201,22 +242,16 @@ test('dshResolveNow falls back only for unusable dates', function () {
   }, { name: 'RangeError' });
 });
 
-test('dshParseParam reads the family and time tokens in any order', function () {
-  assert.deepEqual(plain(api.dshParseParam('')), { family: null, atMs: null });
-  assert.deepEqual(plain(api.dshParseParam('accessoryRectangular')), {
-    family: 'accessoryRectangular',
-    atMs: null
-  });
-  assert.deepEqual(plain(api.dshParseParam('2026-12-01T02:00:00Z')), {
-    family: null,
-    atMs: Date.parse('2026-12-01T02:00:00Z')
-  });
-  assert.deepEqual(plain(api.dshParseParam('accessoryCircular 2026-12-01T02:00:00Z')), {
-    family: 'accessoryCircular',
-    atMs: Date.parse('2026-12-01T02:00:00Z')
-  });
-  assert.deepEqual(plain(api.dshParseParam('bogus small')), { family: 'small', atMs: null });
-  assert.deepEqual(plain(api.dshParseParam('bogus')), { family: null, atMs: null });
+test('dshParseParam accepts only ISO-8601 instants', function () {
+  const iso = Date.parse('2026-12-01T02:00:00Z');
+  assert.deepEqual(plain(api.dshParseParam('')), { atMs: null });
+  assert.deepEqual(plain(api.dshParseParam('small')), { atMs: null });
+  assert.deepEqual(plain(api.dshParseParam('accessoryRectangular')), { atMs: null });
+  assert.deepEqual(plain(api.dshParseParam('5')), { atMs: null });
+  assert.deepEqual(plain(api.dshParseParam('2026-12-01')), { atMs: null });
+  assert.deepEqual(plain(api.dshParseParam('2026-12-01T02:00:00Z')), { atMs: iso });
+  assert.deepEqual(plain(api.dshParseParam('2026-12-01T08:00:00+06:00')), { atMs: iso });
+  assert.deepEqual(plain(api.dshParseParam('bogus 2026-12-01T02:00:00Z')), { atMs: iso });
 });
 
 test('the shipped schedule source stays a pure global script', function () {

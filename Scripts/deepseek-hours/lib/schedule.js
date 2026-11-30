@@ -26,7 +26,6 @@
 
 /**
  * @typedef {object} DshParam
- * @property {string | null} family
  * @property {number | null} atMs
  */
 
@@ -134,7 +133,7 @@ function dshNextSwitch(ms) {
 }
 
 /**
- * 12-hour clock text for an instant in Dhaka, e.g. "7:00 AM" or "12:00 PM".
+ * 12-hour clock text for an instant in Dhaka, e.g. "7 AM" or "12:05 AM".
  *
  * @param {number} ms
  * @returns {string}
@@ -144,13 +143,16 @@ function dshFormatClock(ms) {
   const hour = Math.floor(parts.minute / 60);
   const minute = parts.minute % 60;
   const hour12 = hour % 12 === 0 ? 12 : hour % 12;
-  const minuteText = minute < 10 ? '0' + minute : String(minute);
   const period = hour < 12 ? 'AM' : 'PM';
+  if (minute === 0) {
+    return hour12 + ' ' + period;
+  }
+  const minuteText = minute < 10 ? '0' + minute : String(minute);
   return hour12 + ':' + minuteText + ' ' + period;
 }
 
 /**
- * Clock text, prefixed with a weekday when the Dhaka date differs from now's.
+ * Clock text, prefixed with a relative day phrase or a weekday when needed.
  *
  * @param {number} nextMs
  * @param {number} nowMs
@@ -160,8 +162,16 @@ function dshFormatSwitch(nextMs, nowMs) {
   const next = dshParts(nextMs);
   const now = dshParts(nowMs);
   const clock = dshFormatClock(nextMs);
-  if (next.dayStartMs === now.dayStartMs) {
-    return clock;
+  const dayDiff = Math.round((next.dayStartMs - now.dayStartMs) / 86400000);
+  const night = Math.floor(next.minute / 60) >= 18;
+  if (dayDiff <= 0) {
+    return night ? 'tonight ' + clock : clock;
+  }
+  if (dayDiff === 1) {
+    return (night ? 'tomorrow night ' : 'tomorrow ') + clock;
+  }
+  if (dayDiff === 2) {
+    return 'day after tomorrow ' + clock;
   }
   const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const name = names[next.dow] ?? 'Day';
@@ -196,24 +206,13 @@ function dshStatus(ms) {
  * @returns {DshParam}
  */
 function dshParseParam(param) {
-  /** @type {string | null} */
-  let family = null;
   /** @type {number | null} */
   let atMs = null;
+  const instants =
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
   const tokens = param.split(/\s+/);
   for (const token of tokens) {
-    if (token === '') {
-      continue;
-    }
-    if (
-      token === 'accessoryCircular' ||
-      token === 'accessoryRectangular' ||
-      token === 'accessoryInline' ||
-      token === 'small' ||
-      token === 'medium' ||
-      token === 'large'
-    ) {
-      family = token;
+    if (!instants.test(token)) {
       continue;
     }
     const parsed = Date.parse(token);
@@ -221,5 +220,5 @@ function dshParseParam(param) {
       atMs = parsed;
     }
   }
-  return { family: family, atMs: atMs };
+  return { atMs: atMs };
 }
