@@ -107,33 +107,12 @@ interface SWButtonProps extends SWCommonProps {
   children?: SWChildren;
 }
 
-/**
- * Live Activity / Dynamic Island payload.
- *
- * Unverified: the CLI surface does not render this shape, so it follows the
- * packet facts only. It is declared here so main.jsx stays type-checked.
- */
-interface SWDynamicIslandExpanded {
-  leading?: JSX.Element | string;
-  trailing?: JSX.Element | string;
-  center?: JSX.Element | string;
-  bottom?: JSX.Element | string;
-}
-
-interface SWDynamicIsland {
-  expanded?: SWDynamicIslandExpanded;
-  compactLeading?: JSX.Element | string;
-  compactTrailing?: JSX.Element | string;
-  minimal?: JSX.Element | string;
-}
-
 declare function $render(element: JSX.Element): void;
 declare function $import(path: string): void;
 declare function $getenv(key: SWEnvKey): string;
 declare const $device: {
   isdarkmode(): boolean;
 };
-declare function $dynamic_island(spec: SWDynamicIsland): void;
 
 declare namespace JSX {
   /** Opaque branded element produced by the ScriptWidget compiler. */

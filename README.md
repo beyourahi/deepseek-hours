@@ -2,10 +2,10 @@
 
 ScriptWidget tracker for DeepSeek V4.1 Flash 1017 peak/off-peak hours in Dhaka time (UTC+6).
 
-The widget shows the current billing state (Peak 2x or Off-Peak 1x), a monospaced
-countdown to the next switch, and the next-switch clock time. The large size adds the
-weekday timetable, the medium and large sizes carry a reload button, and the Lock Screen
-families (circular, rectangular, inline) show compact previews of the same state.
+The widget is a single small Home Screen tile. It shows the current billing state as a
+2x Peak or 1x Off-Peak hero, a monospaced countdown to the next switch, and the next state
+in the footer, for example `Peak at Mon 7:00 AM`. An icon-only reload button sits in the
+top trailing corner, and the layout reflows inside any systemSmall size.
 
 ## Schedule (Asia/Dhaka)
 
@@ -32,38 +32,39 @@ flips exactly on the boundary; between entries the countdown ticks natively.
   `Scripts/deepseek-hours` folder sync, then pick the widget on the phone.
 - **iPhone via file import:** run `npm run sw:pack` and import `artifacts/deepseek-hours.swt`
   in ScriptWidget.
-- **Lock Screen and Live Activity** are started manually: add a Lock Screen widget from the
-  iOS widget gallery, and start a Live Activity from iOS Settings where the system offers it.
-  The package never starts either one itself.
 
 The package declares no permissions and no network domains: it reads no network, storage or
 personal data. The only inputs are the ScriptWidget environment values.
 
 ## Preview overrides
 
-The `widget-param` environment value lets the CLI render fixed states and Lock Screen
-layouts. Tokens are order-independent: a family token
-(`small`, `medium`, `large`, `accessoryCircular`, `accessoryRectangular`, `accessoryInline`)
-picks the layout, an ISO-8601 timestamp pins the instant, and unknown tokens are ignored.
+The `widget-param` environment value pins the instant for previews. Only strict ISO-8601
+timestamps are accepted, for example `2026-12-01T02:00:00Z`; family tokens and other words
+are ignored, so `small 2026-12-01T02:00:00Z` and `bogus 2026-12-01T02:00:00Z` both pin the
+same instant.
 
 ```sh
-# Fixed peak state, Tuesday 08:00 Dhaka
+# Peak, Tuesday 08:00 Dhaka
 scriptwidget render Scripts/deepseek-hours --family small --appearance both \
-  --output artifacts/render/preview --param '2026-12-01T02:00:00Z'
+  --output artifacts/render/peak --format json --fail-on-warning \
+  --param '2026-12-01T02:00:00Z'
 
-# Lock Screen rectangular layout at a peak time
+# Off-peak weekday, Tuesday 10:30 Dhaka
 scriptwidget render Scripts/deepseek-hours --family small --appearance both \
-  --output artifacts/render/preview --param 'accessoryRectangular 2026-12-01T02:00:00Z'
+  --output artifacts/render/off-peak --format json --fail-on-warning \
+  --param '2026-12-01T04:30:00Z'
+
+# Weekend, Saturday 12:00 Dhaka
+scriptwidget render Scripts/deepseek-hours --family small --appearance both \
+  --output artifacts/render/weekend --format json --fail-on-warning \
+  --param '2026-12-05T06:00:00Z'
 ```
-
-Accessory previews render on the small-family canvas, so they are a SwiftUI approximation of
-the layout, not proof of the WidgetKit Lock Screen presentation.
 
 ## Verify
 
 ```sh
 npm run verify          # manifest + zero-dependency assertions, tsc, unit tests, native check
-npm run sw:render       # small, medium and large renders (light + dark)
+npm run sw:render       # small renders (light + dark)
 npm run sw:pack         # artifacts/deepseek-hours.swt
 ```
 

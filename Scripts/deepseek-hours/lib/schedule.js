@@ -26,7 +26,6 @@
 
 /**
  * @typedef {object} DshParam
- * @property {string | null} family
  * @property {number | null} atMs
  */
 
@@ -196,24 +195,13 @@ function dshStatus(ms) {
  * @returns {DshParam}
  */
 function dshParseParam(param) {
-  /** @type {string | null} */
-  let family = null;
   /** @type {number | null} */
   let atMs = null;
+  const instants =
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
   const tokens = param.split(/\s+/);
   for (const token of tokens) {
-    if (token === '') {
-      continue;
-    }
-    if (
-      token === 'accessoryCircular' ||
-      token === 'accessoryRectangular' ||
-      token === 'accessoryInline' ||
-      token === 'small' ||
-      token === 'medium' ||
-      token === 'large'
-    ) {
-      family = token;
+    if (!instants.test(token)) {
       continue;
     }
     const parsed = Date.parse(token);
@@ -221,5 +209,5 @@ function dshParseParam(param) {
       atMs = parsed;
     }
   }
-  return { family: family, atMs: atMs };
+  return { atMs: atMs };
 }

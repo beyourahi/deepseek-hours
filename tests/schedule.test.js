@@ -23,7 +23,6 @@ import { test } from 'node:test';
 
 /**
  * @typedef {object} DshParamShape
- * @property {string | null} family
  * @property {number | null} atMs
  */
 
@@ -201,22 +200,16 @@ test('dshResolveNow falls back only for unusable dates', function () {
   }, { name: 'RangeError' });
 });
 
-test('dshParseParam reads the family and time tokens in any order', function () {
-  assert.deepEqual(plain(api.dshParseParam('')), { family: null, atMs: null });
-  assert.deepEqual(plain(api.dshParseParam('accessoryRectangular')), {
-    family: 'accessoryRectangular',
-    atMs: null
-  });
-  assert.deepEqual(plain(api.dshParseParam('2026-12-01T02:00:00Z')), {
-    family: null,
-    atMs: Date.parse('2026-12-01T02:00:00Z')
-  });
-  assert.deepEqual(plain(api.dshParseParam('accessoryCircular 2026-12-01T02:00:00Z')), {
-    family: 'accessoryCircular',
-    atMs: Date.parse('2026-12-01T02:00:00Z')
-  });
-  assert.deepEqual(plain(api.dshParseParam('bogus small')), { family: 'small', atMs: null });
-  assert.deepEqual(plain(api.dshParseParam('bogus')), { family: null, atMs: null });
+test('dshParseParam accepts only ISO-8601 instants', function () {
+  const iso = Date.parse('2026-12-01T02:00:00Z');
+  assert.deepEqual(plain(api.dshParseParam('')), { atMs: null });
+  assert.deepEqual(plain(api.dshParseParam('small')), { atMs: null });
+  assert.deepEqual(plain(api.dshParseParam('accessoryRectangular')), { atMs: null });
+  assert.deepEqual(plain(api.dshParseParam('5')), { atMs: null });
+  assert.deepEqual(plain(api.dshParseParam('2026-12-01')), { atMs: null });
+  assert.deepEqual(plain(api.dshParseParam('2026-12-01T02:00:00Z')), { atMs: iso });
+  assert.deepEqual(plain(api.dshParseParam('2026-12-01T08:00:00+06:00')), { atMs: iso });
+  assert.deepEqual(plain(api.dshParseParam('bogus 2026-12-01T02:00:00Z')), { atMs: iso });
 });
 
 test('the shipped schedule source stays a pure global script', function () {
