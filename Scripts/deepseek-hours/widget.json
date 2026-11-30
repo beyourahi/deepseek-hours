@@ -1,0 +1,23 @@
+{
+  "formatVersion": 2,
+  "id": "com.beyourahi.deepseek-hours",
+  "name": "DeepSeek Hours",
+  "version": "1.0.0",
+  "runtimeVersion": "1.0",
+  "minimumRuntimeVersion": "1.3",
+  "entry": "main.jsx",
+  "permissions": [],
+  "networkDomains": [],
+  "supportedFamilies": [
+    "systemSmall",
+    "systemMedium",
+    "systemLarge",
+    "accessoryCircular",
+    "accessoryRectangular",
+    "accessoryInline"
+  ],
+  "timeline": {
+    "dailyTimes": ["07:00", "10:00", "12:00", "16:00"],
+    "timeZone": "Asia/Dhaka"
+  }
+}
