@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "version": "1.1.0",
-  "description": "ScriptWidget tracker for DeepSeek peak and off-peak hours in Dhaka time.",
+  "description": "Track DeepSeek peak and off-peak billing hours in Dhaka time from one small Home Screen widget.",
+  "license": "MIT",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test tests/schedule.test.js tests/widget.test.js",
