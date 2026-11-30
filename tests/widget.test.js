@@ -47,16 +47,56 @@ test('manifest supports systemSmall only', function () {
   assert.equal(MANIFEST.minimumRuntimeVersion, '1.3');
 });
 
-test('dark surface matches Apple native dark widget', function () {
+/**
+ * WCAG 2.x linearised channel value for an 8-bit sRGB channel.
+ *
+ * @param {number} channel
+ * @returns {number}
+ */
+function linearChannel(channel) {
+  const value = channel / 255;
+  return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+}
+
+/**
+ * WCAG 2.x relative luminance for a #RRGGBB colour.
+ *
+ * @param {string} hex
+ * @returns {number}
+ */
+function relativeLuminance(hex) {
+  const r = linearChannel(parseInt(hex.slice(1, 3), 16));
+  const g = linearChannel(parseInt(hex.slice(3, 5), 16));
+  const b = linearChannel(parseInt(hex.slice(5, 7), 16));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/**
+ * WCAG 2.x contrast ratio between two #RRGGBB colours.
+ *
+ * @param {string} a
+ * @param {string} b
+ * @returns {number}
+ */
+function contrastRatio(a, b) {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+test('dark surface is near-black and light surface stays off-white', function () {
   assert.ok(
-    /surface:\s*dark\s*\?\s*'#1C1C1E'\s*:\s*'#FAFAF9'/.test(MAIN),
-    'dark surface is Apple charcoal and light surface is unchanged'
+    /surface:\s*dark\s*\?\s*'#0A0A0B'\s*:\s*'#FAFAF9'/.test(MAIN),
+    'dark surface is near-black and light surface is unchanged'
   );
-  assert.equal(
-    /surface:\s*dark\s*\?\s*'#1C1917'/.test(MAIN),
-    false,
-    'warm-stone dark surface is gone'
-  );
+  assert.equal(MAIN.includes('#1C1C1E'), false, 'Apple charcoal dark surface is gone');
+});
+
+test('dark palette keeps AAA contrast on the near-black surface', function () {
+  for (const color of ['#FAFAF9', '#F87171', '#34D399']) {
+    const ratio = contrastRatio(color, '#0A0A0B');
+    assert.ok(ratio >= 7, color + ' reaches ' + ratio.toFixed(2) + ':1 on #0A0A0B');
+  }
 });
 
 test('no local material or inner border', function () {
@@ -105,7 +145,7 @@ test('package.json declares the MIT license', function () {
   assert.equal(pkg.license, 'MIT');
 });
 
-test('README opens with the hook and avoids retired widget wording', function () {
+test('README documents the schedule, setup, and license in order', function () {
   const readme = readFileSync('README.md', 'utf8');
   const hook =
     'Track DeepSeek peak and off-peak billing hours in Dhaka time from one small Home Screen widget.';
@@ -115,13 +155,7 @@ test('README opens with the hook and avoids retired widget wording', function ()
     'README opens with the title and the one-sentence hook'
   );
 
-  const sections = [
-    'What you can do',
-    'Schedule (Asia/Dhaka)',
-    'Setup',
-    'For developers',
-    'License'
-  ];
+  const sections = ['Schedule (Asia/Dhaka)', 'Setup', 'License'];
   let previous = -1;
   for (const section of sections) {
     const index = readme.indexOf('\n## ' + section + '\n');
@@ -130,40 +164,49 @@ test('README opens with the hook and avoids retired widget wording', function ()
     previous = index;
   }
 
-  const setup = readme.slice(readme.indexOf('\n## Setup\n'), readme.indexOf('\n## For developers\n'));
-  const autoStart = setup.indexOf('\n### Option 1: Automatic setup with an AI agent\n');
-  const manualStart = setup.indexOf('\n### Option 2: Manual setup\n');
-  assert.ok(autoStart > -1, 'Setup has the AI agent option');
-  assert.ok(manualStart > -1, 'Setup has the manual option');
-  assert.ok(autoStart < manualStart, 'the AI agent option comes before the manual option');
+  const setup = readme.slice(readme.indexOf('\n## Setup\n'), readme.indexOf('\n## License\n'));
+  const agentStart = setup.indexOf('\n### AI agent\n');
+  const manualStart = setup.indexOf('\n### Manual\n');
+  assert.ok(agentStart > -1, 'Setup has the AI agent section');
+  assert.ok(manualStart > -1, 'Setup has the manual section');
+  assert.ok(agentStart < manualStart, 'the AI agent section comes before the manual section');
 
-  const auto = setup.slice(autoStart, manualStart);
-  const fenceStart = auto.indexOf('```');
-  const fenceEnd = fenceStart === -1 ? -1 : auto.indexOf('```', fenceStart + 3);
+  const agent = setup.slice(agentStart, manualStart);
+  const fenceStart = agent.indexOf('```');
+  const fenceEnd = fenceStart === -1 ? -1 : agent.indexOf('```', fenceStart + 3);
   assert.ok(
     fenceStart > -1 && fenceEnd > fenceStart + 3,
-    'the AI agent option holds a fenced copy-pasteable prompt'
+    'the AI agent section holds a fenced copy-pasteable prompt'
   );
-  const prompt = auto.slice(fenceStart, fenceEnd);
+  const prompt = agent.slice(fenceStart, fenceEnd);
   for (const token of [
     'https://github.com/beyourahi/deepseek-hours',
     'npm run install:mac',
     'npm run sw:pack',
+    'npm run menubar:install',
     'deepseek-hours'
   ]) {
     assert.equal(prompt.includes(token), true, 'the AI prompt references ' + token);
   }
 
   const manual = setup.slice(manualStart).toLowerCase();
-  for (const token of ['mac', 'iphone', 'app store', 'scriptwidget', 'scripts/deepseek-hours', 'small']) {
+  for (const token of [
+    'mac',
+    'iphone',
+    'app store',
+    'scriptwidget',
+    'scripts/deepseek-hours',
+    'small',
+    'menu bar'
+  ]) {
     assert.equal(manual.includes(token), true, 'manual setup covers ' + token);
   }
 
-  const developers = readme.slice(readme.indexOf('\n## For developers\n'));
-  for (const command of ['npm run verify', 'npm run sw:render', 'npm run sw:pack', '--param']) {
-    assert.equal(developers.includes(command), true, 'For developers documents ' + command);
-  }
+  const lines = readme.split('\n').length - 1;
+  assert.ok(lines <= 60, 'README stays within 60 lines, found ' + lines);
 
+  assert.equal(readme.includes('What you can do'), false, 'the retired overview is gone');
+  assert.equal(readme.includes('For developers'), false, 'the retired developer section is gone');
   assert.equal(readme.includes('(./LICENSE)'), true, 'README links ./LICENSE');
   assert.equal(/\p{Extended_Pictographic}/u.test(readme), false, 'README has no emoji');
   assert.equal(readme.includes('[!['), false, 'README has no status badges');
