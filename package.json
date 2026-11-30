@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "1.1.0",
-  "description": "Track DeepSeek peak and off-peak billing hours in Dhaka time from one small Home Screen widget.",
+  "description": "Track DeepSeek peak and off-peak billing hours in Dhaka time from a small Mac Desktop widget and menu bar.",
   "license": "MIT",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
@@ -12,7 +12,6 @@
     "verify:nodeps": "node --input-type=module -e \"import assert from 'node:assert/strict'; import { existsSync, readFileSync } from 'node:fs'; const p = JSON.parse(readFileSync('package.json', 'utf8')); for (const key of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) { assert.equal(key in p, false, key + ' present'); } for (const file of ['package-lock.json', 'bun.lock', 'node_modules']) { assert.equal(existsSync(file), false, file + ' present'); } console.log('no dependencies ok')\"",
     "sw:check": "scriptwidget check Scripts/deepseek-hours --format json --fail-on-warning",
     "sw:render": "mkdir -p artifacts/render && scriptwidget render Scripts/deepseek-hours --family small --appearance both --output artifacts/render/small --format json --fail-on-warning",
-    "sw:pack": "mkdir -p artifacts && rm -f artifacts/deepseek-hours.swt && scriptwidget pack Scripts/deepseek-hours --output artifacts/deepseek-hours.swt --format json",
     "install:mac": "rsync -a --delete Scripts/deepseek-hours/ \"$HOME/Library/Mobile Documents/iCloud~ScriptWidget/Documents/Scripts/deepseek-hours/\"",
     "menubar:build": "mkdir -p artifacts/menubar && /usr/bin/swiftc -O -warnings-as-errors -o artifacts/menubar/deepseek-hours-menubar MenuBar/DeepSeekHours.swift",
     "menubar:test": "npm run menubar:build && artifacts/menubar/deepseek-hours-menubar --self-test",

@@ -145,10 +145,18 @@ test('package.json declares the MIT license', function () {
   assert.equal(pkg.license, 'MIT');
 });
 
+test('package.json drops the pack script and matches the README hook', function () {
+  const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+  const readme = readFileSync('README.md', 'utf8');
+  const hook = readme.split('\n')[2];
+  assert.equal('sw:pack' in pkg.scripts, false, 'package.json has no sw:pack script');
+  assert.equal(pkg.description, hook, 'package.json description matches line 3 of README.md');
+});
+
 test('README documents the schedule, setup, and license in order', function () {
   const readme = readFileSync('README.md', 'utf8');
   const hook =
-    'Track DeepSeek peak and off-peak billing hours in Dhaka time from one small Home Screen widget.';
+    'Track DeepSeek peak and off-peak billing hours in Dhaka time from a small Mac Desktop widget and menu bar.';
   assert.equal(
     readme.startsWith('# DeepSeek Hours\n\n' + hook + '\n'),
     true,
@@ -182,7 +190,6 @@ test('README documents the schedule, setup, and license in order', function () {
   for (const token of [
     'https://github.com/beyourahi/deepseek-hours',
     'npm run install:mac',
-    'npm run sw:pack',
     'npm run menubar:install',
     'deepseek-hours'
   ]) {
@@ -192,7 +199,6 @@ test('README documents the schedule, setup, and license in order', function () {
   const manual = setup.slice(manualStart).toLowerCase();
   for (const token of [
     'mac',
-    'iphone',
     'app store',
     'scriptwidget',
     'scripts/deepseek-hours',
@@ -219,6 +225,10 @@ test('README documents the schedule, setup, and license in order', function () {
     'accessory',
     'lock screen',
     'live activity',
+    'iphone',
+    'sw:pack',
+    '.swt',
+    'home screen',
     ':00 am',
     ':00 pm',
     'peak at'
