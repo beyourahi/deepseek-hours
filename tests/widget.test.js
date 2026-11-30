@@ -46,3 +46,33 @@ test('manifest supports systemSmall only', function () {
   assert.deepEqual(MANIFEST.supportedFamilies, ['systemSmall']);
   assert.equal(MANIFEST.minimumRuntimeVersion, '1.3');
 });
+
+test('dark surface matches Apple native dark widget', function () {
+  assert.ok(
+    /surface:\s*dark\s*\?\s*'#1C1C1E'\s*:\s*'#FAFAF9'/.test(MAIN),
+    'dark surface is Apple charcoal and light surface is unchanged'
+  );
+  assert.equal(
+    /surface:\s*dark\s*\?\s*'#1C1917'/.test(MAIN),
+    false,
+    'warm-stone dark surface is gone'
+  );
+});
+
+test('no local material or inner border', function () {
+  assert.equal(MAIN.includes('backgroundMaterial'), false, 'no local material');
+  assert.equal(MAIN.includes('stroke='), false, 'no inner stroke');
+  assert.equal(MAIN.includes('borderColor'), false, 'no border color');
+  assert.equal(
+    (MAIN.match(/background=\{palette\.surface\}/g) || []).length,
+    2,
+    'small and error roots both use the palette surface'
+  );
+});
+
+test('text and accent palette unchanged', function () {
+  const colors = ['#FAFAF9', '#34D399', '#F87171', '#2D6A4F', '#C8102E'];
+  for (const color of colors) {
+    assert.ok(MAIN.includes(color), color + ' is still present');
+  }
+});

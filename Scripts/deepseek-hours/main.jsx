@@ -14,7 +14,7 @@ $import('lib/schedule.js');
  */
 function dshPalette(dark, peak) {
   return {
-    surface: dark ? '#1C1917' : '#FAFAF9',
+    surface: dark ? '#1C1C1E' : '#FAFAF9',
     text: dark ? '#FAFAF9' : '#1C1917',
     accent: peak
       ? dark
