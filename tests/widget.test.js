@@ -36,6 +36,12 @@ test('main.jsx has no all-caps eyebrow or emoji', function () {
   assert.equal(/\p{Extended_Pictographic}/u.test(MAIN), false, 'no emoji');
 });
 
+test('footer reads until <relative time>', function () {
+  assert.ok(MAIN.includes("'until ' + status.nextLabel"), 'footer prefixes the phrase with until');
+  assert.equal(MAIN.includes("' at '"), false, 'footer no longer says <state> at <time>');
+  assert.equal(MAIN.includes('Peak at'), false, 'footer no longer names the next state');
+});
+
 test('manifest supports systemSmall only', function () {
   assert.deepEqual(MANIFEST.supportedFamilies, ['systemSmall']);
   assert.equal(MANIFEST.minimumRuntimeVersion, '1.3');

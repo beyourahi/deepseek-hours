@@ -31,7 +31,7 @@ function dshPalette(dark, peak) {
  * @returns {string}
  */
 function dshNextText(status) {
-  return (status.nextPeak ? 'Peak' : 'Off-Peak') + ' at ' + status.nextLabel;
+  return 'until ' + status.nextLabel;
 }
 
 /**

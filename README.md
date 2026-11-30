@@ -3,9 +3,9 @@
 ScriptWidget tracker for DeepSeek V4.1 Flash 1017 peak/off-peak hours in Dhaka time (UTC+6).
 
 The widget is a single small Home Screen tile. It shows the current billing state as a
-2x Peak or 1x Off-Peak hero, a monospaced countdown to the next switch, and the next state
-in the footer, for example `Peak at Mon 7:00 AM`. An icon-only reload button sits in the
-top trailing corner, and the layout reflows inside any systemSmall size.
+2x Peak or 1x Off-Peak hero, a monospaced countdown to the next switch, and how long that
+state lasts in the footer, for example `until tomorrow 7 AM`. An icon-only reload button
+sits in the top trailing corner, and the layout reflows inside any systemSmall size.
 
 ## Schedule (Asia/Dhaka)
 
@@ -22,6 +22,24 @@ off-peak for the whole day, so Friday 16:00 leads straight to Monday 07:00.
 
 WidgetKit pre-renders entries at 07:00, 10:00, 12:00 and 16:00 Dhaka time, so the state
 flips exactly on the boundary; between entries the countdown ticks natively.
+
+### Footer wording
+
+The footer reads `until <next switch>`. Round hours drop their minutes, so it says
+`until 10 AM` rather than a minute-qualified clock; other times keep zero-padded minutes,
+as in `until 12:05 AM`. The day phrase is relative wherever a relative word applies:
+
+| Dhaka calendar day difference | Footer phrase |
+| --- | --- |
+| Same day | clock only, e.g. `until 4 PM` |
+| Tomorrow | `tomorrow`, e.g. `until tomorrow 7 AM` |
+| In two days | `day after tomorrow`, e.g. `until day after tomorrow 7 AM` |
+| Three or more days | the weekday short name, e.g. `until Mon 7 AM` |
+
+At 18:00 Dhaka or later the same-day phrase becomes `tonight` and the next-day phrase
+becomes `tomorrow night`, e.g. `until tonight 8 PM` or `until tomorrow night 8:30 PM`.
+With the shipped 07:00/10:00/12:00/16:00 boundaries those two forms never appear; they
+exist so the wording stays correct if a boundary ever moves past 18:00.
 
 ## Install
 
