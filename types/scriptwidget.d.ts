@@ -113,6 +113,14 @@ declare function $getenv(key: SWEnvKey): string;
 declare const $device: {
   isdarkmode(): boolean;
 };
+declare const $file: {
+  exists(path: string): boolean;
+  read(path: string): string;
+  readJSON(path: string): unknown;
+};
+declare const $system: {
+  timeZone: string;
+};
 
 declare namespace JSX {
   /** Opaque branded element produced by the ScriptWidget compiler. */

@@ -8,6 +8,9 @@ const UNINSTALL = readFileSync('MenuBar/uninstall.sh', 'utf8');
 const SCHEDULE = readFileSync('Scripts/deepseek-hours/lib/schedule.js', 'utf8');
 const PKG = JSON.parse(readFileSync('package.json', 'utf8'));
 
+/** @type {{weekdays: number[], peakWindowsUtc: Array<[number, number]>, defaultDisplayTimeZone: string}} */
+const SCHEDULE_JSON = JSON.parse(readFileSync('Scripts/deepseek-hours/schedule.json', 'utf8'));
+
 test('the Swift port keeps the shipped peak windows and boundaries', function () {
   assert.ok(/420\s*\.\.<\s*600/.test(SWIFT), 'first peak window is 420..<600');
   assert.ok(/720\s*\.\.<\s*960/.test(SWIFT), 'second peak window is 720..<960');
@@ -19,12 +22,20 @@ test('the Swift port keeps the shipped peak windows and boundaries', function ()
   );
 });
 
-test('schedule.js still holds the windows the Swift port mirrors', function () {
-  assert.ok(/\[\s*420\s*,\s*600\s*\]/.test(SCHEDULE), 'schedule.js first window');
-  assert.ok(/\[\s*720\s*,\s*960\s*\]/.test(SCHEDULE), 'schedule.js second window');
-  assert.ok(/const boundaries = \[420, 600, 720, 960\]/.test(SCHEDULE), 'schedule.js boundaries');
-  assert.ok(SCHEDULE.includes('6 * 3600000'), 'schedule.js Dhaka offset');
-  assert.ok(/parts\.dow < 1 \|\| parts\.dow > 5/.test(SCHEDULE), 'schedule.js weekday gate');
+test('schedule.json canonical UTC windows match the UTC+6 Swift port', function () {
+  assert.deepEqual(SCHEDULE_JSON.weekdays, [1, 2, 3, 4, 5]);
+  assert.equal(SCHEDULE_JSON.defaultDisplayTimeZone, 'Asia/Dhaka');
+  const shifted = SCHEDULE_JSON.peakWindowsUtc.map(function (window) {
+    return [window[0] + 6 * 60, window[1] + 6 * 60];
+  });
+  assert.deepEqual(shifted, [
+    [420, 600],
+    [720, 960]
+  ]);
+  assert.ok(SCHEDULE.includes("readJSON('schedule.json')"), 'schedule.js loads schedule.json');
+  assert.ok(SCHEDULE.includes('peakWindowsUtc'), 'schedule.js mirrors the UTC windows');
+  assert.ok(SCHEDULE.includes('dshBuiltinSchedule'), 'schedule.js carries the built-in fallback');
+  assert.ok(SCHEDULE.includes('dshIsWeekday(dow)'), 'schedule.js gates weekdays from the schedule');
 });
 
 test('the Swift binary stays a menu bar only app', function () {
