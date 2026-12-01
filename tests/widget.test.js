@@ -4,47 +4,206 @@ import { test } from 'node:test';
 
 const MAIN = readFileSync('Scripts/deepseek-hours/main.jsx', 'utf8');
 const MANIFEST = JSON.parse(readFileSync('Scripts/deepseek-hours/widget.json', 'utf8'));
+const PKG = JSON.parse(readFileSync('package.json', 'utf8'));
+const README = readFileSync('README.md', 'utf8');
 
-test('main.jsx renders only the small layout', function () {
-  const removed = [
-    'dshMediumView',
-    'dshLargeView',
-    'dshAccessory',
-    'dshPickView',
-    'dshFamily',
-    'dshStaleView',
-    'dshPushLiveActivity',
-    'dshTimetable',
-    'dshScheduleRows',
-    'dshRowIsCurrent',
-    '$dynamic_island',
-    'widget-size',
-    'live-activity'
-  ];
-  for (const token of removed) {
+const FAMILIES = [
+  'systemSmall',
+  'systemMedium',
+  'accessoryRectangular',
+  'accessoryCircular',
+  'accessoryInline'
+];
+
+/**
+ * Slice one top-level function out of main.jsx.
+ *
+ * @param {string} name
+ * @returns {string}
+ */
+function sourceOf(name) {
+  const pattern = new RegExp('function ' + name + '\\([\\s\\S]*?\\n\\}');
+  const match = pattern.exec(MAIN);
+  assert.ok(match, name + ' exists in main.jsx');
+  if (match === null) {
+    throw new Error(name + ' is missing from main.jsx');
+  }
+  return match[0];
+}
+
+test('manifest declares five families on the canonical UTC refresh schedule', function () {
+  assert.equal(MANIFEST.formatVersion, 2);
+  assert.equal(MANIFEST.minimumRuntimeVersion, '1.3');
+  assert.deepEqual(MANIFEST.permissions, []);
+  assert.deepEqual(MANIFEST.networkDomains, []);
+  assert.deepEqual(MANIFEST.supportedFamilies, FAMILIES);
+  assert.deepEqual(MANIFEST.timeline, {
+    dailyTimes: ['01:00', '04:00', '06:00', '10:00'],
+    timeZone: 'UTC'
+  });
+});
+
+test('verify:manifest checks every family and the UTC timeline', function () {
+  const script = PKG.scripts['verify:manifest'];
+  assert.equal(typeof script, 'string');
+  for (const family of FAMILIES) {
+    assert.equal(script.includes(family), true, 'verify:manifest checks ' + family);
+  }
+  for (const time of ['01:00', '04:00', '06:00', '10:00']) {
+    assert.equal(script.includes(time), true, 'verify:manifest checks ' + time);
+  }
+  assert.equal(script.includes("timeZone: 'UTC'"), true, 'verify:manifest pins the UTC timeline');
+});
+
+test('main.jsx renders once per entry', function () {
+  assert.equal((MAIN.match(/\$render\(/g) || []).length, 1, 'exactly one $render call');
+});
+
+test('main.jsx has no all-caps brand, emoji, or retired families', function () {
+  assert.equal(MAIN.includes('DEEPSEEK'), false, 'brand casing is DeepSeek');
+  assert.equal(/\p{Extended_Pictographic}/u.test(MAIN), false, 'no emoji');
+  for (const token of ['dshLargeView', 'dshPickView', '$dynamic_island', 'live-activity']) {
     assert.equal(MAIN.includes(token), false, 'main.jsx must not contain ' + token);
   }
 });
 
-test('main.jsx renders once and fills the tile', function () {
-  assert.equal((MAIN.match(/\$render\(/g) || []).length, 1, 'exactly one $render call');
-  assert.ok((MAIN.match(/frame="max"/g) || []).length >= 2, 'small and error views fill the tile');
+test('next-rate copy is explicit instead of a bare until phrase', function () {
+  assert.equal(MAIN.includes('status.nextRateLabel'), true, 'the explicit next-rate label is rendered');
+  assert.equal(MAIN.includes("'until ' + status.nextLabel"), false, 'the bare until phrase is gone');
+  assert.equal(MAIN.includes('dshNextText'), false, 'the old footer helper is gone');
 });
 
-test('main.jsx has no all-caps eyebrow or emoji', function () {
-  assert.equal(MAIN.includes('DEEPSEEK'), false, 'brand casing is DeepSeek');
-  assert.equal(/\p{Extended_Pictographic}/u.test(MAIN), false, 'no emoji');
+test('circular lock screen shows the invariant next-switch clock instead of a stale duration', function () {
+  const circular = sourceOf('dshAccessoryCircularView');
+  assert.equal(
+    circular.includes('dshFormatClock(status.nextMs, status.timeZone)'),
+    true,
+    'circular renders the next switch clock so projected entries stay accurate'
+  );
+  assert.equal(
+    circular.includes('status.remainingLabel'),
+    false,
+    'circular does not freeze a duration computed at render time'
+  );
 });
 
-test('footer reads until <relative time>', function () {
-  assert.ok(MAIN.includes("'until ' + status.nextLabel"), 'footer prefixes the phrase with until');
-  assert.equal(MAIN.includes("' at '"), false, 'footer no longer says <state> at <time>');
-  assert.equal(MAIN.includes('Peak at'), false, 'footer no longer names the next state');
+test('timeline slots sample the slot midpoint so half-hour offsets paint exact peak hours', function () {
+  const slot = sourceOf('dshSlotPeak');
+  assert.equal(slot.includes('midMs'), true, 'each slot samples one midpoint instant');
+  assert.equal(slot.includes('(endMs - startMs) / 2'), true, 'the midpoint is the slot centre');
+  assert.equal(
+    slot.includes('midMs >= segment.startMs && midMs < segment.endMs'),
+    true,
+    'the midpoint decides the peak state of the whole slot'
+  );
 });
 
-test('manifest supports systemSmall only', function () {
-  assert.deepEqual(MANIFEST.supportedFamilies, ['systemSmall']);
-  assert.equal(MANIFEST.minimumRuntimeVersion, '1.3');
+test('README states the real New York local peak hours', function () {
+  assert.equal(README.includes('5 PM - 8 PM in New York'), false, 'the shifted New York peak hours are gone');
+  assert.equal(
+    README.includes('8 PM - 11 PM EST'),
+    true,
+    'README maps 01:00 - 04:00 UTC to 8 PM - 11 PM EST'
+  );
+});
+
+test('small and medium use the native progress bar and lock screen uses the ring', function () {
+  assert.equal(MAIN.includes('<progress'), true, 'main.jsx renders a progress bar');
+  assert.equal(MAIN.includes('<ring'), true, 'main.jsx renders a ring');
+  assert.ok(/<progress[^>]*value=\{status\.progress\}/.test(MAIN), 'progress follows the window progress');
+  assert.ok(/<ring[^>]*value=\{status\.progress\}/.test(MAIN), 'ring follows the window progress');
+});
+
+test('medium renders the 24-hour day schedule with a current-time marker', function () {
+  const medium = sourceOf('dshMediumView');
+  assert.equal(medium.includes('dshTimelineBars'), true, 'medium draws schedule bars');
+  assert.equal(medium.includes('dshTimelineMarker'), true, 'medium draws the now marker');
+  assert.equal(medium.includes('clip="capsule"'), true, 'the timeline is clipped to a capsule');
+  assert.equal(medium.includes('dshPeakSummary'), true, 'medium labels the peak windows');
+  assert.equal(MAIN.includes('dshDaySchedule(nowMs, displayTimeZone)'), true, 'the day comes from dshDaySchedule');
+
+  const bars = sourceOf('dshTimelineBars');
+  assert.equal(bars.includes('i < 24'), true, 'the bar has 24 intrinsic slots');
+  assert.equal(bars.includes('frame="max,6"'), true, 'each bar slice is equally flexible');
+  assert.equal(bars.includes('dshSlotPeak'), true, 'bar slices read the peak state from the day');
+  assert.equal(sourceOf('dshSlotPeak').includes('segment.peak'), true, 'peak slices come from the day segments');
+  assert.equal(bars.includes('widgetAccentable={peak}'), true, 'peak slices join the accent layer');
+
+  const marker = sourceOf('dshTimelineMarker');
+  assert.equal(marker.includes('i < 24'), true, 'the marker layer has 24 slots');
+  assert.equal(marker.includes('i === nowSlot'), true, 'only the current slot is painted');
+  assert.equal(marker.includes('frame="max,12"'), true, 'the marker is taller than the bar');
+  assert.equal(marker.includes('corner={1}'), true, 'the current slot keeps a crisp edge');
+
+  const summary = sourceOf('dshPeakSummary');
+  assert.equal(summary.includes('dshFormatClock(window.startMs, status.timeZone)'), true, 'peak starts use local clock text');
+  assert.equal(summary.includes('dshFormatClock(window.endMs, status.timeZone)'), true, 'peak ends use local clock text');
+  assert.equal(summary.includes('Off-peak all day'), true, 'weekends get the all-day off-peak label');
+
+  for (const tick of ['12a', '6a', '12p', '6p']) {
+    assert.equal(MAIN.includes('>' + tick + '<'), true, 'the axis shows ' + tick);
+  }
+});
+
+test('widget-size normalisation accepts short and WidgetKit family names', function () {
+  const family = sourceOf('dshFamily');
+  assert.equal(family.includes('.trim()'), true, 'family input is trimmed');
+  assert.equal(family.includes('.toLowerCase()'), true, 'family input is case-insensitive');
+  const pairs = [
+    ['medium', 'systemMedium'],
+    ['systemmedium', 'systemMedium'],
+    ['rectangular', 'accessoryRectangular'],
+    ['accessoryrectangular', 'accessoryRectangular'],
+    ['circular', 'accessoryCircular'],
+    ['accessorycircular', 'accessoryCircular'],
+    ['inline', 'accessoryInline'],
+    ['accessoryinline', 'accessoryInline'],
+    ['small', 'systemSmall'],
+    ['systemsmall', 'systemSmall']
+  ];
+  for (const pair of pairs) {
+    assert.equal(family.includes("'" + pair[0] + "'"), true, 'normalises ' + pair[0]);
+    assert.equal(family.includes("'" + pair[1] + "'"), true, 'maps to ' + pair[1]);
+  }
+  assert.equal(family.includes("return 'systemSmall'"), true, 'empty and unknown values fall back to small');
+});
+
+test('rendering mode omits the opaque surface outside full colour', function () {
+  const mode = sourceOf('dshRenderingMode');
+  assert.equal(mode.includes('.toLowerCase()'), true, 'rendering mode is case-insensitive');
+  for (const token of ["'accented'", "'vibrant'", "'fullColor'"]) {
+    assert.equal(mode.includes(token), true, 'rendering mode recognises ' + token);
+  }
+
+  const palette = sourceOf('dshPalette');
+  assert.equal(palette.includes("renderingMode === 'fullColor'"), true, 'surface depends on the rendering mode');
+  assert.equal(palette.includes('undefined'), true, 'accented and vibrant omit the surface');
+  assert.equal(palette.includes("surface: renderingMode === 'fullColor' ? (dark ? '#0A0A0B' : '#FAFAF9') : undefined"), true);
+  assert.equal(palette.includes("track: dark ? '#27272A' : '#E7E5E4'"), true, 'the track keeps the shared palette');
+
+  for (const name of ['dshAccessoryRectangularView', 'dshAccessoryCircularView', 'dshAccessoryInlineView']) {
+    assert.equal(sourceOf(name).includes('background='), false, name + ' never paints an opaque box');
+  }
+
+  assert.ok((MAIN.match(/widgetAccentable/g) || []).length >= 6, 'key status elements join the accent layer');
+});
+
+test('tap links default to the DeepSeek usage page and accept a safe override', function () {
+  assert.equal(MAIN.includes("param.url ?? 'https://platform.deepseek.com/usage'"), true);
+  const links = MAIN.match(/linkurl=\{tapUrl\}/g) || [];
+  assert.ok(links.length >= 5, 'each family opens the tap target');
+});
+
+test('display time zone follows the parameter, system, Intl, then Dhaka', function () {
+  const body = sourceOf('dshDisplayTimeZone');
+  const param = body.indexOf('dshIsValidTimeZone(');
+  const system = body.indexOf('dshSystemTimeZone()');
+  const intl = body.indexOf('dshIntlTimeZone()');
+  assert.ok(param > -1, 'a valid tz parameter wins');
+  assert.ok(system > param, 'the system zone follows the parameter');
+  assert.ok(intl > system, 'the Intl zone follows the system zone');
+  assert.ok(body.indexOf("return 'Asia/Dhaka'") > intl, 'Dhaka is the final fallback');
+  assert.equal(MAIN.includes('timeline-time-zone'), false, 'the UTC refresh schedule never overrides the display clock');
 });
 
 /**
@@ -86,8 +245,8 @@ function contrastRatio(a, b) {
 
 test('dark surface is near-black and light surface stays off-white', function () {
   assert.ok(
-    /surface:\s*dark\s*\?\s*'#0A0A0B'\s*:\s*'#FAFAF9'/.test(MAIN),
-    'dark surface is near-black and light surface is unchanged'
+    /surface:\s*renderingMode === 'fullColor' \? \(dark \? '#0A0A0B' : '#FAFAF9'\) : undefined/.test(MAIN),
+    'full colour keeps the near-black and off-white surfaces'
   );
   assert.equal(MAIN.includes('#1C1C1E'), false, 'Apple charcoal dark surface is gone');
 });
@@ -103,11 +262,7 @@ test('no local material or inner border', function () {
   assert.equal(MAIN.includes('backgroundMaterial'), false, 'no local material');
   assert.equal(MAIN.includes('stroke='), false, 'no inner stroke');
   assert.equal(MAIN.includes('borderColor'), false, 'no border color');
-  assert.equal(
-    (MAIN.match(/background=\{palette\.surface\}/g) || []).length,
-    2,
-    'small and error roots both use the palette surface'
-  );
+  assert.equal((MAIN.match(/background=\{palette\.surface\}/g) || []).length >= 2, true, 'full tile roots use the palette surface');
 });
 
 test('text and accent palette unchanged', function () {
@@ -115,6 +270,28 @@ test('text and accent palette unchanged', function () {
   for (const color of colors) {
     assert.ok(MAIN.includes(color), color + ' is still present');
   }
+});
+
+test('package scripts render both families and pack the archive', function () {
+  const render = PKG.scripts['sw:render'];
+  assert.equal(typeof render, 'string');
+  assert.equal(render.includes('--family small'), true, 'sw:render covers small');
+  assert.equal(render.includes('--family medium'), true, 'sw:render covers medium');
+  assert.equal(render.includes('artifacts/render/small'), true, 'small PNGs land in artifacts/render/small');
+  assert.equal(render.includes('artifacts/render/medium'), true, 'medium PNGs land in artifacts/render/medium');
+  assert.equal(render.includes('--appearance both'), true, 'light and dark are rendered');
+  assert.equal(render.includes('--fail-on-warning'), true, 'render fails on warnings');
+
+  const pack = PKG.scripts['sw:pack'];
+  assert.equal(typeof pack, 'string');
+  assert.equal(pack.includes('scriptwidget pack Scripts/deepseek-hours'), true, 'sw:pack packages the widget');
+  assert.equal(pack.includes('--output artifacts/pack/DeepSeekHours.swt'), true, 'sw:pack writes the .swt archive');
+  assert.equal(pack.includes('--format json'), true, 'sw:pack reports as JSON');
+
+  assert.equal(PKG.scripts.verify.includes('sw:check'), true, 'verify checks the package');
+  assert.equal(PKG.scripts.verify.includes('sw:render'), true, 'verify renders both families');
+  assert.equal(PKG.scripts.verify.includes('sw:pack'), true, 'verify packs the archive');
+  assert.equal(PKG.scripts.verify.endsWith('menubar:test'), true, 'verify still ends with the menu bar self test');
 });
 
 test('LICENSE carries the MIT grant and warranty disclaimer', function () {
@@ -140,100 +317,47 @@ test('LICENSE carries the MIT grant and warranty disclaimer', function () {
   }
 });
 
-test('package.json declares the MIT license', function () {
-  const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-  assert.equal(pkg.license, 'MIT');
+test('package.json declares the MIT license and matches the README hook', function () {
+  assert.equal(PKG.license, 'MIT');
+  const hook = README.split('\n')[2];
+  assert.equal(PKG.description, hook, 'package.json description matches line 3 of README.md');
 });
 
-test('package.json drops the pack script and matches the README hook', function () {
-  const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-  const readme = readFileSync('README.md', 'utf8');
-  const hook = readme.split('\n')[2];
-  assert.equal('sw:pack' in pkg.scripts, false, 'package.json has no sw:pack script');
-  assert.equal(pkg.description, hook, 'package.json description matches line 3 of README.md');
-});
-
-test('README documents the schedule, setup, and license in order', function () {
-  const readme = readFileSync('README.md', 'utf8');
-  const hook =
-    'Track DeepSeek peak and off-peak billing hours in Dhaka time from a small Mac Desktop widget and menu bar.';
+test('README documents the UTC schedule, parameters, families, pack, and menu bar', function () {
+  const hook = README.split('\n')[2];
   assert.equal(
-    readme.startsWith('# DeepSeek Hours\n\n' + hook + '\n'),
+    README.startsWith('# DeepSeek Hours\n\n' + hook + '\n'),
     true,
     'README opens with the title and the one-sentence hook'
   );
 
-  const sections = ['Schedule (Asia/Dhaka)', 'Setup', 'License'];
+  const sections = ['Schedule', 'Setup', 'License'];
   let previous = -1;
   for (const section of sections) {
-    const index = readme.indexOf('\n## ' + section + '\n');
+    const index = README.indexOf('\n## ' + section);
     assert.ok(index > -1, 'README has the ' + section + ' section');
     assert.ok(index > previous, 'README places ' + section + ' after the previous section');
     previous = index;
   }
 
-  const setup = readme.slice(readme.indexOf('\n## Setup\n'), readme.indexOf('\n## License\n'));
-  const agentStart = setup.indexOf('\n### AI agent\n');
-  const manualStart = setup.indexOf('\n### Manual\n');
-  assert.ok(agentStart > -1, 'Setup has the AI agent section');
-  assert.ok(manualStart > -1, 'Setup has the manual section');
-  assert.ok(agentStart < manualStart, 'the AI agent section comes before the manual section');
-
-  const agent = setup.slice(agentStart, manualStart);
-  const fenceStart = agent.indexOf('```');
-  const fenceEnd = fenceStart === -1 ? -1 : agent.indexOf('```', fenceStart + 3);
-  assert.ok(
-    fenceStart > -1 && fenceEnd > fenceStart + 3,
-    'the AI agent section holds a fenced copy-pasteable prompt'
-  );
-  const prompt = agent.slice(fenceStart, fenceEnd);
-  for (const token of [
-    'https://github.com/beyourahi/deepseek-hours',
-    'npm run install:mac',
-    'npm run menubar:install',
-    'deepseek-hours'
-  ]) {
-    assert.equal(prompt.includes(token), true, 'the AI prompt references ' + token);
+  assert.equal(README.includes('UTC'), true, 'README explains the canonical UTC schedule');
+  assert.equal(README.toLowerCase().includes('local time'), true, 'README explains local time display');
+  assert.equal(README.includes('tz='), true, 'README documents the tz parameter');
+  assert.equal(README.includes('url='), true, 'README documents the url parameter');
+  for (const family of ['Small', 'Medium', 'Lock Screen']) {
+    assert.equal(README.includes(family), true, 'README names the ' + family + ' family');
   }
+  assert.equal(README.includes('npm run sw:pack'), true, 'README documents the pack script');
+  assert.equal(README.includes('.swt'), true, 'README documents the .swt export');
+  assert.equal(README.includes('npm run menubar:install'), true, 'README documents the menu bar install');
+  assert.equal(README.includes('npm run menubar:uninstall'), true, 'README documents the menu bar uninstall');
+  assert.equal(README.includes('npm run install:mac'), true, 'README keeps the widget install command');
+  assert.equal(README.includes('Scripts/deepseek-hours'), true, 'README names the package folder');
+  assert.equal(README.includes('(./LICENSE)'), true, 'README links ./LICENSE');
 
-  const manual = setup.slice(manualStart).toLowerCase();
-  for (const token of [
-    'mac',
-    'app store',
-    'scriptwidget',
-    'scripts/deepseek-hours',
-    'small',
-    'menu bar'
-  ]) {
-    assert.equal(manual.includes(token), true, 'manual setup covers ' + token);
-  }
-
-  const lines = readme.split('\n').length - 1;
-  assert.ok(lines <= 60, 'README stays within 60 lines, found ' + lines);
-
-  assert.equal(readme.includes('What you can do'), false, 'the retired overview is gone');
-  assert.equal(readme.includes('For developers'), false, 'the retired developer section is gone');
-  assert.equal(readme.includes('(./LICENSE)'), true, 'README links ./LICENSE');
-  assert.equal(/\p{Extended_Pictographic}/u.test(readme), false, 'README has no emoji');
-  assert.equal(readme.includes('[!['), false, 'README has no status badges');
-  assert.equal(readme.includes('/Users/'), false, 'README has no personal absolute paths');
-
-  const lower = readme.toLowerCase();
-  const forbidden = [
-    'medium',
-    'large',
-    'accessory',
-    'lock screen',
-    'live activity',
-    'iphone',
-    'sw:pack',
-    '.swt',
-    'home screen',
-    ':00 am',
-    ':00 pm',
-    'peak at'
-  ];
-  for (const token of forbidden) {
-    assert.equal(lower.includes(token), false, 'README must not mention ' + token);
-  }
+  const lines = README.split('\n').length - 1;
+  assert.ok(lines <= 75, 'README stays within 75 lines, found ' + lines);
+  assert.equal(/\p{Extended_Pictographic}/u.test(README), false, 'README has no emoji');
+  assert.equal(README.includes('[!['), false, 'README has no status badges');
+  assert.equal(README.includes('/Users/'), false, 'README has no personal absolute paths');
 });

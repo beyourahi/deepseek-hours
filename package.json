@@ -3,20 +3,21 @@
   "private": true,
   "type": "module",
   "version": "1.1.0",
-  "description": "Track DeepSeek peak and off-peak billing hours in Dhaka time from a small Mac Desktop widget and menu bar.",
+  "description": "Track DeepSeek peak and off-peak billing hours in your local time from Mac and Lock Screen widgets and a menu bar.",
   "license": "MIT",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test tests/schedule.test.js tests/widget.test.js tests/menubar.test.js",
-    "verify:manifest": "node --input-type=module -e \"import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs'; const m = JSON.parse(readFileSync('Scripts/deepseek-hours/widget.json', 'utf8')); assert.equal(m.formatVersion, 2); assert.equal(m.id, 'com.beyourahi.deepseek-hours'); assert.equal(m.runtimeVersion, '1.0'); assert.equal(m.minimumRuntimeVersion, '1.3'); assert.equal(m.entry, 'main.jsx'); assert.deepEqual(m.permissions, []); assert.deepEqual(m.networkDomains, []); assert.deepEqual(m.supportedFamilies, ['systemSmall']); assert.deepEqual(m.timeline, { dailyTimes: ['07:00', '10:00', '12:00', '16:00'], timeZone: 'Asia/Dhaka' }); const allowed = ['formatVersion', 'id', 'name', 'version', 'runtimeVersion', 'minimumRuntimeVersion', 'entry', 'permissions', 'networkDomains', 'supportedFamilies', 'timeline']; for (const key of Object.keys(m)) { assert.ok(allowed.includes(key), 'unexpected key ' + key); } console.log('manifest ok')\"",
+    "verify:manifest": "node --input-type=module -e \"import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs'; const m = JSON.parse(readFileSync('Scripts/deepseek-hours/widget.json', 'utf8')); assert.equal(m.formatVersion, 2); assert.equal(m.id, 'com.beyourahi.deepseek-hours'); assert.equal(m.runtimeVersion, '1.0'); assert.equal(m.minimumRuntimeVersion, '1.3'); assert.equal(m.entry, 'main.jsx'); assert.deepEqual(m.permissions, []); assert.deepEqual(m.networkDomains, []); assert.deepEqual(m.supportedFamilies, ['systemSmall', 'systemMedium', 'accessoryRectangular', 'accessoryCircular', 'accessoryInline']); assert.deepEqual(m.timeline, { dailyTimes: ['01:00', '04:00', '06:00', '10:00'], timeZone: 'UTC' }); const allowed = ['formatVersion', 'id', 'name', 'version', 'runtimeVersion', 'minimumRuntimeVersion', 'entry', 'permissions', 'networkDomains', 'supportedFamilies', 'timeline']; for (const key of Object.keys(m)) { assert.ok(allowed.includes(key), 'unexpected key ' + key); } console.log('manifest ok')\"",
     "verify:nodeps": "node --input-type=module -e \"import assert from 'node:assert/strict'; import { existsSync, readFileSync } from 'node:fs'; const p = JSON.parse(readFileSync('package.json', 'utf8')); for (const key of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) { assert.equal(key in p, false, key + ' present'); } for (const file of ['package-lock.json', 'bun.lock', 'node_modules']) { assert.equal(existsSync(file), false, file + ' present'); } console.log('no dependencies ok')\"",
     "sw:check": "scriptwidget check Scripts/deepseek-hours --format json --fail-on-warning",
-    "sw:render": "mkdir -p artifacts/render && scriptwidget render Scripts/deepseek-hours --family small --appearance both --output artifacts/render/small --format json --fail-on-warning",
+    "sw:render": "mkdir -p artifacts/render/small artifacts/render/medium && scriptwidget render Scripts/deepseek-hours --family small --appearance both --output artifacts/render/small --format json --fail-on-warning && scriptwidget render Scripts/deepseek-hours --family medium --appearance both --output artifacts/render/medium --format json --fail-on-warning",
+    "sw:pack": "rm -f artifacts/pack/DeepSeekHours.swt && mkdir -p artifacts/pack && scriptwidget pack Scripts/deepseek-hours --output artifacts/pack/DeepSeekHours.swt --format json",
     "install:mac": "rsync -a --delete Scripts/deepseek-hours/ \"$HOME/Library/Mobile Documents/iCloud~ScriptWidget/Documents/Scripts/deepseek-hours/\"",
     "menubar:build": "mkdir -p artifacts/menubar && /usr/bin/swiftc -O -warnings-as-errors -o artifacts/menubar/deepseek-hours-menubar MenuBar/DeepSeekHours.swift",
     "menubar:test": "npm run menubar:build && artifacts/menubar/deepseek-hours-menubar --self-test",
     "menubar:install": "sh MenuBar/install.sh",
     "menubar:uninstall": "sh MenuBar/uninstall.sh",
-    "verify": "npm run verify:manifest && npm run verify:nodeps && npm run typecheck && npm run test && npm run sw:check && npm run menubar:test"
+    "verify": "npm run verify:manifest && npm run verify:nodeps && npm run typecheck && npm run test && npm run sw:check && npm run sw:render && npm run sw:pack && npm run menubar:test"
   }
 }
