@@ -21,7 +21,7 @@ fi
 
 cd "$ROOT"
 npm run menubar:build
-"$ROOT/artifacts/menubar/deepseek-hours-menubar" --self-test
+"$ROOT/artifacts/menubar/deepseek-hours-menubar" --self-test --schedule-json "$ROOT/Scripts/deepseek-hours/schedule.json"
 
 mkdir -p "$BIN_DIR" "$HOME/Library/LaunchAgents"
 install -m 755 "$ROOT/artifacts/menubar/deepseek-hours-menubar" "$BIN"
