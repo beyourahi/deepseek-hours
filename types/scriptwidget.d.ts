@@ -73,6 +73,7 @@ interface SWCommonProps {
   corner?: number;
   opacity?: number;
   alignment?: SWAlignment;
+  clip?: 'circle' | 'rect' | 'capsule' | 'ellipse';
   widgetAccentable?: boolean;
   linkurl?: string;
 }
@@ -106,6 +107,36 @@ interface SWButtonProps extends SWCommonProps {
   action?: 'reload';
   children?: SWChildren;
 }
+
+interface SWProgressProps extends SWCommonProps {
+  value: number;
+  total?: number;
+  label?: string;
+  style?: 'linear' | 'circular';
+  trackColor?: string;
+  thickness?: number;
+  children?: SWChildren;
+}
+
+interface SWRingProps extends SWCommonProps {
+  value: number;
+  thickness?: number;
+  trackColor?: string;
+  children?: SWChildren;
+}
+
+interface SWRectProps extends SWCommonProps {
+  rotation?: number;
+  trim?: number | string;
+  stroke?: string;
+  children?: SWChildren;
+}
+
+interface SWRoundedRectProps extends SWRectProps {
+  radius?: number;
+}
+
+interface SWCapsuleProps extends SWRectProps {}
 
 declare function $render(element: JSX.Element): void;
 declare function $import(path: string): void;
@@ -145,5 +176,10 @@ declare namespace JSX {
     icon: SWIconProps;
     button: SWButtonProps;
     divider: SWCommonProps;
+    progress: SWProgressProps;
+    ring: SWRingProps;
+    rect: SWRectProps;
+    roundedrect: SWRoundedRectProps;
+    capsule: SWCapsuleProps;
   }
 }
