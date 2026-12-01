@@ -47,6 +47,7 @@ import { test } from 'node:test';
  * @property {number} windowDurationMs
  * @property {number} progress
  * @property {string} nextRateLabel
+ * @property {string} untilLabel
  * @property {number} remainingMs
  * @property {string} remainingLabel
  * @property {string} timeZone
@@ -114,6 +115,7 @@ import { test } from 'node:test';
  * @property {(ms: number) => number} dshPrevSwitch
  * @property {(ms: number, timeZone?: string) => string} dshFormatClock
  * @property {(nextMs: number, nowMs: number, timeZone?: string) => string} dshFormatSwitch
+ * @property {(nextMs: number, nowMs: number, timeZone?: string) => string} dshFormatUntil
  * @property {(nextPeak: boolean, nextMs: number, nowMs: number, timeZone?: string) => string} dshFormatNextRate
  * @property {(remainingMs: number) => string} dshFormatDuration
  * @property {(ms: number, timeZone?: string) => DshStatusShape} dshStatus
@@ -523,58 +525,131 @@ test('dshFormatClock renders 12-hour time in any display zone', function () {
   assert.equal(api.dshFormatClock(Date.parse('2026-07-06T09:30:00Z'), 'America/New_York'), '5:30 AM');
 });
 
-test('dshFormatSwitch uses relative day words in the display zone', function () {
+test('dshFormatSwitch stays same-day short and names only the needed day', function () {
   assert.equal(api.dshFormatSwitch(MON_1000, MON_0700, 'Asia/Dhaka'), '10 AM');
   assert.equal(api.dshFormatSwitch(MON_0700, Date.parse('2026-11-29T20:00:00Z'), 'Asia/Dhaka'), '7 AM');
-  assert.equal(api.dshFormatSwitch(TUE_0700, MON_1600, 'Asia/Dhaka'), 'tomorrow 7 AM');
+  assert.equal(api.dshFormatSwitch(Date.parse('2026-11-30T14:00:00Z'), MON_1000, 'Asia/Dhaka'), '8 PM');
+  assert.equal(api.dshFormatSwitch(Date.parse('2026-11-30T17:00:00Z'), MON_1000, 'Asia/Dhaka'), '11 PM');
+  assert.equal(api.dshFormatSwitch(TUE_0700, MON_1600, 'Asia/Dhaka'), '7 AM tomorrow');
   assert.equal(
-    api.dshFormatSwitch(MON_NEXT_0700, Date.parse('2026-12-06T06:00:00Z'), 'Asia/Dhaka'),
-    'tomorrow 7 AM'
+    api.dshFormatSwitch(Date.parse('2026-12-01T14:30:00Z'), MON_1000, 'Asia/Dhaka'),
+    '8:30 PM tomorrow'
   );
   assert.equal(
     api.dshFormatSwitch(MON_NEXT_0700, Date.parse('2026-12-05T06:00:00Z'), 'Asia/Dhaka'),
-    'day after tomorrow 7 AM'
+    'Mon 7 AM'
+  );
+  assert.equal(
+    api.dshFormatSwitch(MON_NEXT_0700, Date.parse('2026-12-06T06:00:00Z'), 'Asia/Dhaka'),
+    '7 AM tomorrow'
   );
   assert.equal(api.dshFormatSwitch(MON_NEXT_0700, FRI_1600, 'Asia/Dhaka'), 'Mon 7 AM');
   assert.equal(
     api.dshFormatSwitch(MON_NEXT_0700, Date.parse('2026-12-04T17:59:59.999Z'), 'Asia/Dhaka'),
     'Mon 7 AM'
   );
-  assert.equal(
-    api.dshFormatSwitch(Date.parse('2026-11-30T14:00:00Z'), MON_1000, 'Asia/Dhaka'),
-    'tonight 8 PM'
-  );
-  assert.equal(
-    api.dshFormatSwitch(Date.parse('2026-12-01T14:30:00Z'), MON_1000, 'Asia/Dhaka'),
-    'tomorrow night 8:30 PM'
-  );
   assert.equal(api.dshFormatSwitch(MON_1000, MON_0700, 'Asia/Shanghai'), '12 PM');
   assert.equal(
     api.dshFormatSwitch(Date.parse('2026-12-07T04:00:00Z'), Date.parse('2026-12-07T01:00:00Z'), 'America/New_York'),
-    'tonight 11 PM'
+    '11 PM'
   );
+
+  const samples = [
+    api.dshFormatSwitch(MON_1000, MON_0700, 'Asia/Dhaka'),
+    api.dshFormatSwitch(Date.parse('2026-11-30T17:00:00Z'), MON_1000, 'Asia/Dhaka'),
+    api.dshFormatSwitch(TUE_0700, MON_1600, 'Asia/Dhaka'),
+    api.dshFormatSwitch(Date.parse('2026-12-01T14:30:00Z'), MON_1000, 'Asia/Dhaka'),
+    api.dshFormatSwitch(MON_NEXT_0700, Date.parse('2026-12-05T06:00:00Z'), 'Asia/Dhaka'),
+    api.dshFormatSwitch(MON_NEXT_0700, FRI_1600, 'Asia/Dhaka')
+  ];
+  for (const label of samples) {
+    for (const banned of ['tonight', 'tomorrow night', 'day after tomorrow', 'at tomorrow', 'at Mon', ':00']) {
+      assert.equal(label.includes(banned), false, label + ' must not contain ' + banned);
+    }
+  }
 });
 
 test('dshFormatSwitch counts civil days across 23h and 25h DST days', function () {
   assert.equal(
     api.dshFormatSwitch(Date.parse('2026-03-09T04:00:00Z'), Date.parse('2026-03-08T05:00:00Z'), 'America/New_York'),
-    'tomorrow 12 AM'
+    '12 AM tomorrow'
   );
   assert.equal(
     api.dshFormatSwitch(Date.parse('2026-11-02T05:00:00Z'), Date.parse('2026-11-01T04:00:00Z'), 'America/New_York'),
-    'tomorrow 12 AM'
+    '12 AM tomorrow'
   );
+  assert.equal(
+    api.dshFormatUntil(Date.parse('2026-03-09T04:00:00Z'), Date.parse('2026-03-08T05:00:00Z'), 'America/New_York'),
+    'until 12 AM tomorrow'
+  );
+});
+
+test('dshFormatUntil prefixes the switch text without a rate or night wording', function () {
+  assert.equal(api.dshFormatUntil(MON_1000, MON_0700, 'Asia/Dhaka'), 'until 10 AM');
+  assert.equal(api.dshFormatUntil(Date.parse('2026-11-30T17:00:00Z'), MON_1000, 'Asia/Dhaka'), 'until 11 PM');
+  assert.equal(api.dshFormatUntil(TUE_0700, MON_1600, 'Asia/Dhaka'), 'until 7 AM tomorrow');
+  assert.equal(
+    api.dshFormatUntil(Date.parse('2026-12-01T14:30:00Z'), MON_1000, 'Asia/Dhaka'),
+    'until 8:30 PM tomorrow'
+  );
+  assert.equal(api.dshFormatUntil(MON_NEXT_0700, FRI_1600, 'Asia/Dhaka'), 'until Mon 7 AM');
+  assert.equal(
+    api.dshFormatUntil(MON_NEXT_0700, Date.parse('2026-12-05T06:00:00Z'), 'Asia/Dhaka'),
+    'until Mon 7 AM'
+  );
+  assert.equal(api.dshFormatUntil(MON_0700, Date.parse('2026-11-29T20:00:00Z'), 'Asia/Dhaka'), 'until 7 AM');
+
+  const samples = [
+    api.dshFormatUntil(MON_1000, MON_0700, 'Asia/Dhaka'),
+    api.dshFormatUntil(Date.parse('2026-11-30T17:00:00Z'), MON_1000, 'Asia/Dhaka'),
+    api.dshFormatUntil(TUE_0700, MON_1600, 'Asia/Dhaka'),
+    api.dshFormatUntil(Date.parse('2026-12-01T14:30:00Z'), MON_1000, 'Asia/Dhaka'),
+    api.dshFormatUntil(MON_NEXT_0700, FRI_1600, 'Asia/Dhaka')
+  ];
+  for (const label of samples) {
+    assert.equal(label.startsWith('until '), true, label + ' starts with until');
+    for (const banned of ['tonight', 'tomorrow night', 'day after tomorrow', 'at tomorrow', 'at Mon', ':00']) {
+      assert.equal(label.includes(banned), false, label + ' must not contain ' + banned);
+    }
+  }
+
+  assert.throws(function () {
+    api.dshFormatUntil(NaN, MON_1000, 'Asia/Dhaka');
+  }, { name: 'RangeError' });
+  assert.throws(function () {
+    api.dshFormatUntil(Infinity, MON_1000, 'Asia/Dhaka');
+  }, { name: 'RangeError' });
+  assert.throws(function () {
+    api.dshFormatUntil(MON_1000, NaN, 'Asia/Dhaka');
+  }, { name: 'RangeError' });
+  assert.throws(function () {
+    api.dshFormatUntil(MON_1000, Infinity, 'Asia/Dhaka');
+  }, { name: 'RangeError' });
 });
 
 test('dshFormatNextRate names the next rate and switch', function () {
   assert.equal(api.dshFormatNextRate(false, MON_1000, MON_0700, 'Asia/Dhaka'), '1x at 10 AM');
-  assert.equal(api.dshFormatNextRate(true, TUE_0700, MON_1600, 'Asia/Dhaka'), '2x at tomorrow 7 AM');
-  assert.equal(api.dshFormatNextRate(true, MON_NEXT_0700, FRI_1600, 'Asia/Dhaka'), '2x at Mon 7 AM');
-  assert.equal(api.dshFormatNextRate(true, TUE_0700, MON_1600, 'Asia/Shanghai'), '2x at tomorrow 9 AM');
+  assert.equal(api.dshFormatNextRate(true, TUE_0700, MON_1600, 'Asia/Dhaka'), '2x at 7 AM tomorrow');
+  assert.equal(api.dshFormatNextRate(true, MON_NEXT_0700, FRI_1600, 'Asia/Dhaka'), '2x Mon 7 AM');
+  assert.equal(api.dshFormatNextRate(true, TUE_0700, MON_1600, 'Asia/Shanghai'), '2x at 9 AM tomorrow');
   assert.equal(
     api.dshFormatNextRate(true, MON_0700, Date.parse('2026-11-29T20:00:00Z'), 'Asia/Dhaka'),
     '2x at 7 AM'
   );
+  assert.equal(
+    api.dshFormatNextRate(true, MON_NEXT_0700, Date.parse('2026-12-05T06:00:00Z'), 'Asia/Dhaka'),
+    '2x Mon 7 AM'
+  );
+  for (const label of [
+    api.dshFormatNextRate(false, MON_1000, MON_0700, 'Asia/Dhaka'),
+    api.dshFormatNextRate(true, TUE_0700, MON_1600, 'Asia/Dhaka'),
+    api.dshFormatNextRate(true, MON_NEXT_0700, FRI_1600, 'Asia/Dhaka')
+  ]) {
+    assert.equal(label.includes('at tomorrow'), false, label + ' must not say at tomorrow');
+    assert.equal(label.includes('at Mon'), false, label + ' must not say at Mon');
+    assert.equal(label.includes('tonight'), false, label + ' must not say tonight');
+    assert.equal(label.includes('day after tomorrow'), false, label + ' must not say day after tomorrow');
+  }
 });
 
 test('dshFormatDuration formats remainders up to days', function () {
@@ -669,8 +744,9 @@ test('dshNextSwitch handles year rollover and a Dhaka/UTC date mismatch', functi
   assert.equal(api.dshFormatSwitch(MON_0700, utcSunday2000, 'Asia/Dhaka'), '7 AM');
 });
 
-test('every reachable footer label is one of the allowed phrases', function () {
-  const allowed = /^(?:(?:tomorrow|day after tomorrow) )?(?:7|10|12|4) (?:AM|PM)$|^Mon 7 AM$/;
+test('every reachable timer label stays short and free of clunky day words', function () {
+  const nextAllowed = /^(?:(?:7|10|12|4) (?:AM|PM)|(?:7|10|12|4) (?:AM|PM) tomorrow|Mon 7 AM)$/;
+  const untilAllowed = /^until (?:(?:7|10|12|4) (?:AM|PM)(?: tomorrow)?|Mon 7 AM)$/;
   const instants = [];
   const end = MON_0600 + 7 * DAY_MS;
   for (let ms = MON_0600; ms <= end; ms += 900000) {
@@ -684,19 +760,26 @@ test('every reachable footer label is one of the allowed phrases', function () {
   for (const nextMs of nextSwitches) {
     instants.push(nextMs - 1);
   }
-  const labels = instants.map(function (ms) {
-    return api.dshStatus(ms, 'Asia/Dhaka').nextLabel;
-  });
-  let longest = '';
-  for (const label of labels) {
-    assert.ok(allowed.test(label), 'unexpected footer label ' + label);
-    assert.equal(label.includes(':00'), false, 'round minutes must drop :00: ' + label);
-    assert.equal(label.includes('night'), false, 'no night wording for reachable instants: ' + label);
-    if (label.length > longest.length) {
-      longest = label;
+  let longestNext = '';
+  let longestUntil = '';
+  for (const ms of instants) {
+    const status = api.dshStatus(ms, 'Asia/Dhaka');
+    assert.ok(nextAllowed.test(status.nextLabel), 'unexpected footer label ' + status.nextLabel);
+    assert.ok(untilAllowed.test(status.untilLabel), 'unexpected until label ' + status.untilLabel);
+    for (const banned of ['at tomorrow', 'at Mon', 'tonight', 'tomorrow night', 'day after tomorrow', ':00']) {
+      assert.equal(status.untilLabel.includes(banned), false, status.untilLabel + ' must not contain ' + banned);
+    }
+    assert.ok(status.untilLabel.length <= 19, 'until label stays short: ' + status.untilLabel);
+    if (status.nextLabel.length > longestNext.length) {
+      longestNext = status.nextLabel;
+    }
+    if (status.untilLabel.length > longestUntil.length) {
+      longestUntil = status.untilLabel;
     }
   }
-  assert.equal(longest, 'day after tomorrow 7 AM');
+  assert.equal(longestNext, '7 AM tomorrow');
+  assert.equal(longestUntil, 'until 7 AM tomorrow');
+  assert.equal(longestUntil.length, 19);
 });
 
 test('dshStatus reports peak and off-peak states consistently', function () {
@@ -712,6 +795,7 @@ test('dshStatus reports peak and off-peak states consistently', function () {
     windowDurationMs: 10800000,
     progress: 0,
     nextRateLabel: '1x at 10 AM',
+    untilLabel: 'until 10 AM',
     remainingMs: 10800000,
     remainingLabel: '3h',
     timeZone: 'Asia/Dhaka'
@@ -728,6 +812,7 @@ test('dshStatus reports peak and off-peak states consistently', function () {
     windowDurationMs: 7200000,
     progress: 0,
     nextRateLabel: '2x at 12 PM',
+    untilLabel: 'until 12 PM',
     remainingMs: 7200000,
     remainingLabel: '2h',
     timeZone: 'Asia/Dhaka'
@@ -739,9 +824,42 @@ test('dshStatus reports remaining time through long off-peak runs', function () 
   assert.equal(status.peak, false);
   assert.equal(status.remainingMs, 63 * 3600000);
   assert.equal(status.remainingLabel, '2d 15h');
-  assert.equal(status.nextRateLabel, '2x at Mon 7 AM');
+  assert.equal(status.nextRateLabel, '2x Mon 7 AM');
+  assert.equal(status.untilLabel, 'until Mon 7 AM');
   assert.equal(status.progress, 0);
   assert.equal(status.windowStartMs, FRI_1600);
+});
+
+test('dshStatus untilLabel stays short across the week and the DST edges', function () {
+  /** @type {Array<[number, string, string, number]>} */
+  const cases = [
+    [MON_0700, 'Asia/Dhaka', 'until 10 AM', 2],
+    [MON_1000, 'Asia/Dhaka', 'until 12 PM', 1],
+    [MON_1600, 'Asia/Dhaka', 'until 7 AM tomorrow', 1],
+    [Date.parse('2026-11-30T09:00:00Z'), 'Asia/Shanghai', 'until 6 PM', 2],
+    [Date.parse('2026-12-05T06:00:00Z'), 'Asia/Dhaka', 'until Mon 7 AM', 1],
+    [FRI_1600, 'Asia/Dhaka', 'until Mon 7 AM', 1],
+    [Date.parse('2026-11-01T03:00:00Z'), 'America/New_York', 'until 8 PM tomorrow', 1],
+    [Date.parse('2026-11-01T16:00:00Z'), 'America/New_York', 'until 8 PM', 1],
+    [Date.parse('2026-11-02T03:00:00Z'), 'America/New_York', 'until 11 PM', 2],
+    [Date.parse('2026-11-02T04:30:00Z'), 'America/New_York', 'until 1 AM tomorrow', 1],
+    [Date.parse('2026-03-08T04:00:00Z'), 'America/New_York', 'until 9 PM tomorrow', 1],
+    [Date.parse('2026-03-08T20:00:00Z'), 'America/New_York', 'until 9 PM', 1],
+    [Date.parse('2026-03-09T03:00:00Z'), 'America/New_York', 'until 12 AM tomorrow', 2]
+  ];
+  for (const entry of cases) {
+    const ms = entry[0];
+    const zone = entry[1];
+    const expected = entry[2];
+    const multiplier = entry[3];
+    const status = api.dshStatus(ms, zone);
+    assert.equal(status.multiplier, multiplier, zone + ' ' + expected + ' rate state');
+    assert.equal(status.untilLabel, expected, zone + ' until label');
+    assert.equal(status.untilLabel.startsWith('until '), true);
+    for (const banned of ['tonight', 'tomorrow night', 'day after tomorrow', 'at tomorrow', 'at Mon', ':00']) {
+      assert.equal(status.untilLabel.includes(banned), false, status.untilLabel + ' must not contain ' + banned);
+    }
+  }
 });
 
 test('dshStatus and dshParts reject non-finite instants', function () {
@@ -1110,11 +1228,13 @@ test('dshStatus reads rate metadata from the loaded schedule', function () {
   assert.equal(peak.label, 'Surge');
   assert.equal(peak.short, '3x');
   assert.equal(peak.nextRateLabel, '0.5x at 10 AM');
+  assert.equal(peak.untilLabel, 'until 10 AM');
   const offPeak = customApi.dshStatus(MON_1000, 'Asia/Dhaka');
   assert.equal(offPeak.multiplier, 0.5);
   assert.equal(offPeak.label, 'Saver');
   assert.equal(offPeak.short, '0.5x');
   assert.equal(offPeak.nextRateLabel, '3x at 12 PM');
+  assert.equal(offPeak.untilLabel, 'until 12 PM');
 });
 
 test('dshStatus and dshDaySchedule read schedule.json once per call', function () {

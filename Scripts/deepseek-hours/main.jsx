@@ -226,7 +226,7 @@ function dshSmallView(palette, status, tapUrl) {
       <progress value={status.progress} total={1} style="linear" color={palette.accent} trackColor={palette.track} thickness={4} widgetAccentable />
       <spacer />
       <date date={status.nextMs} style="timer" font="title2" fontWeight="semibold" fontDesign="monospaced" color={palette.text} />
-      <text font="caption" opacity={0.68}>{status.nextRateLabel}</text>
+      <text font="caption" opacity={0.68}>{status.untilLabel}</text>
     </vstack>
   );
 }
@@ -251,7 +251,7 @@ function dshMediumView(palette, status, daySchedule, nowMs, tapUrl) {
         <spacer />
         <vstack alignment="trailing" spacing={0}>
           <date date={status.nextMs} style="timer" font="title3" fontWeight="semibold" fontDesign="monospaced" color={palette.text} />
-          <text font="caption2" opacity={0.68}>{status.nextRateLabel}</text>
+          <text font="caption2" opacity={0.68}>{status.untilLabel}</text>
         </vstack>
       </hstack>
       <progress value={status.progress} total={1} style="linear" color={palette.accent} trackColor={palette.track} thickness={4} widgetAccentable />
@@ -297,7 +297,7 @@ function dshAccessoryRectangularView(palette, status, tapUrl) {
         <date date={status.nextMs} style="timer" font="caption" fontDesign="monospaced" color={palette.text} />
       </hstack>
       <progress value={status.progress} total={1} style="linear" color={palette.accent} trackColor={palette.track} thickness={3} widgetAccentable />
-      <text font="caption2" color={palette.text}>{status.nextRateLabel}</text>
+      <text font="caption2" color={palette.text}>{status.untilLabel}</text>
     </vstack>
   );
 }
@@ -326,7 +326,7 @@ function dshAccessoryCircularView(palette, status, tapUrl) {
  * @returns {JSX.Element}
  */
 function dshAccessoryInlineView(status, tapUrl) {
-  return <text linkurl={tapUrl}>{'DeepSeek ' + status.short + ' - ' + status.nextRateLabel}</text>;
+  return <text linkurl={tapUrl}>{'DeepSeek ' + status.short + ' - ' + status.untilLabel}</text>;
 }
 
 /**

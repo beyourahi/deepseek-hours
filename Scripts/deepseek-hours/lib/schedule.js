@@ -66,6 +66,7 @@
  * @property {number} windowDurationMs
  * @property {number} progress
  * @property {string} nextRateLabel
+ * @property {string} untilLabel
  * @property {number} remainingMs
  * @property {string} remainingLabel
  * @property {string} timeZone
@@ -1039,7 +1040,21 @@ function dshFormatClock(ms, timeZone) {
 }
 
 /**
- * Clock text, prefixed with a relative day phrase or a weekday when needed.
+ * Whole civil days from now to next in the display zone, from UTC civil dates so
+ * 23h and 25h DST days still count as one day.
+ *
+ * @param {DshParts} next
+ * @param {DshParts} now
+ * @returns {number}
+ */
+function dshDayDiffParts(next, now) {
+  return Math.round(
+    (Date.UTC(next.year, next.month - 1, next.day) - Date.UTC(now.year, now.month - 1, now.day)) / 86400000
+  );
+}
+
+/**
+ * Concise switch-time text: "10 AM", "7 AM tomorrow", or "Mon 7 AM".
  *
  * @param {number} nextMs
  * @param {number} nowMs
@@ -1047,22 +1062,18 @@ function dshFormatClock(ms, timeZone) {
  * @returns {string}
  */
 function dshFormatSwitch(nextMs, nowMs, timeZone) {
+  dshRequireFinite(nextMs);
+  dshRequireFinite(nowMs);
   const zone = dshResolveTimeZone(timeZone);
   const next = dshParts(nextMs, zone);
   const now = dshParts(nowMs, zone);
   const clock = dshFormatClock(nextMs, zone);
-  const dayDiff = Math.round(
-    (Date.UTC(next.year, next.month - 1, next.day) - Date.UTC(now.year, now.month - 1, now.day)) / 86400000
-  );
-  const night = Math.floor(next.minute / 60) >= 18;
+  const dayDiff = dshDayDiffParts(next, now);
   if (dayDiff <= 0) {
-    return night ? 'tonight ' + clock : clock;
+    return clock;
   }
   if (dayDiff === 1) {
-    return (night ? 'tomorrow night ' : 'tomorrow ') + clock;
-  }
-  if (dayDiff === 2) {
-    return 'day after tomorrow ' + clock;
+    return clock + ' tomorrow';
   }
   const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const name = names[next.dow] ?? 'Day';
@@ -1070,7 +1081,22 @@ function dshFormatSwitch(nextMs, nowMs, timeZone) {
 }
 
 /**
- * Explicit next-rate phrase, e.g. "1x at 4 PM" or "2x at tomorrow 7 AM".
+ * Window-end subtitle, e.g. "until 10 AM" or "until 7 AM tomorrow".
+ *
+ * @param {number} nextMs
+ * @param {number} nowMs
+ * @param {string} [timeZone]
+ * @returns {string}
+ */
+function dshFormatUntil(nextMs, nowMs, timeZone) {
+  dshRequireFinite(nextMs);
+  dshRequireFinite(nowMs);
+  return 'until ' + dshFormatSwitch(nextMs, nowMs, timeZone);
+}
+
+/**
+ * Explicit next-rate phrase, e.g. "1x at 4 PM", "2x at 7 AM tomorrow" or
+ * "2x Mon 7 AM" for a weekend gap.
  *
  * @param {boolean} nextPeak
  * @param {number} nextMs
@@ -1085,7 +1111,10 @@ function dshFormatNextRate(nextPeak, nextMs, nowMs, timeZone, schedule) {
   const data = schedule === undefined ? dshScheduleData() : schedule;
   const rates = data.rates;
   const rate = nextPeak ? rates.peak : rates.offPeak;
-  return rate.short + ' at ' + dshFormatSwitch(nextMs, nowMs, timeZone);
+  const zone = dshResolveTimeZone(timeZone);
+  const dayDiff = dshDayDiffParts(dshParts(nextMs, zone), dshParts(nowMs, zone));
+  const connector = dayDiff >= 2 ? ' ' : ' at ';
+  return rate.short + connector + dshFormatSwitch(nextMs, nowMs, zone);
 }
 
 /**
@@ -1144,6 +1173,7 @@ function dshStatus(ms, timeZone) {
     windowDurationMs: windowDurationMs,
     progress: progress,
     nextRateLabel: dshFormatNextRate(nextPeak, nextMs, ms, zone, schedule),
+    untilLabel: dshFormatUntil(nextMs, ms, zone),
     remainingMs: nextMs - ms,
     remainingLabel: dshFormatDuration(nextMs - ms),
     timeZone: zone
