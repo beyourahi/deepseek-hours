@@ -324,24 +324,38 @@ func formatClock(_ ms: Int64, in timeZone: TimeZone) -> String {
     return "\(hour12):\(minuteText) \(period)"
 }
 
-func formatSwitch(_ nextMs: Int64, _ nowMs: Int64, in timeZone: TimeZone) -> String {
+func civilDayDiff(_ nextMs: Int64, _ nowMs: Int64, in timeZone: TimeZone) -> Int64 {
     let next = localParts(nextMs, in: timeZone)
     let now = localParts(nowMs, in: timeZone)
-    let clock = formatClock(nextMs, in: timeZone)
-    let dayDiff = civilDayOrdinal(year: next.year, month: next.month, day: next.day)
+    return civilDayOrdinal(year: next.year, month: next.month, day: next.day)
         - civilDayOrdinal(year: now.year, month: now.month, day: now.day)
-    let night = next.hour >= 18
+}
+
+func formatSwitch(_ nextMs: Int64, _ nowMs: Int64, in timeZone: TimeZone) -> String {
+    let next = localParts(nextMs, in: timeZone)
+    let clock = formatClock(nextMs, in: timeZone)
+    let dayDiff = civilDayDiff(nextMs, nowMs, in: timeZone)
     if dayDiff <= 0 {
-        return night ? "tonight \(clock)" : clock
+        return clock
     }
     if dayDiff == 1 {
-        return night ? "tomorrow night \(clock)" : "tomorrow \(clock)"
-    }
-    if dayDiff == 2 {
-        return "day after tomorrow \(clock)"
+        return "\(clock) tomorrow"
     }
     let names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-    return "\(names[next.weekday]) \(clock)"
+    let name = names.indices.contains(next.weekday) ? names[next.weekday] : "Day"
+    return "\(name) \(clock)"
+}
+
+func formatUntil(_ nextMs: Int64, _ nowMs: Int64, in timeZone: TimeZone) -> String {
+    return "until \(formatSwitch(nextMs, nowMs, in: timeZone))"
+}
+
+func menuUntilText(_ nextMs: Int64, _ nowMs: Int64, in timeZone: TimeZone) -> String {
+    let text = formatUntil(nextMs, nowMs, in: timeZone)
+    guard let first = text.first else {
+        return text
+    }
+    return String(first).uppercased() + String(text.dropFirst())
 }
 
 func formatNextRate(
@@ -352,7 +366,8 @@ func formatNextRate(
     schedule: ScheduleData
 ) -> String {
     let rate = nextPeak ? schedule.rates.peak : schedule.rates.offPeak
-    return "\(rate.short) at \(formatSwitch(nextMs, nowMs, in: timeZone))"
+    let connector = civilDayDiff(nextMs, nowMs, in: timeZone) >= 2 ? " " : " at "
+    return "\(rate.short)\(connector)\(formatSwitch(nextMs, nowMs, in: timeZone))"
 }
 
 func formatDuration(_ remainingMs: Int64) -> String {
@@ -445,21 +460,21 @@ func pillTextForMode(
 func tooltipText(
     peak: Bool,
     remainingMs: Int64,
-    nextRateLabel: String,
+    untilLabel: String,
     schedule: ScheduleData
 ) -> String {
     let rate = peak ? schedule.rates.peak : schedule.rates.offPeak
-    return "\(rate.label) \(rate.short) \u{00B7} \(nextRateLabel)"
+    return "\(rate.label) \(rate.short) \u{00B7} \(untilLabel)"
 }
 
 func accessibilityText(
     peak: Bool,
     remainingMs: Int64,
-    nextRateLabel: String,
+    untilLabel: String,
     schedule: ScheduleData
 ) -> String {
     let rate = peak ? schedule.rates.peak : schedule.rates.offPeak
-    return "DeepSeek \(rate.label) \(rate.short), \(spokenDuration(remainingMs)) left, \(nextRateLabel)"
+    return "DeepSeek \(rate.label) \(rate.short), \(spokenDuration(remainingMs)) left, \(untilLabel)"
 }
 
 // MARK: - Day schedule
@@ -973,19 +988,34 @@ func runSelfTest() -> Bool {
         "UTC same-day switch phrase"
     )
     expect(
-        formatSwitch(instant("2026-12-01T01:00:00Z"), instant("2026-11-30T10:00:00Z"), in: dhaka) == "tomorrow 7 AM",
+        formatSwitch(instant("2026-11-30T14:00:00Z"), instant("2026-11-30T10:00:00Z"), in: dhaka) == "8 PM",
+        "Dhaka same-day evening switch phrase"
+    )
+    expect(
+        formatSwitch(instant("2026-12-01T01:00:00Z"), instant("2026-11-30T10:00:00Z"), in: dhaka) == "7 AM tomorrow",
         "Dhaka tomorrow switch phrase"
     )
     expect(
-        formatSwitch(instant("2026-11-30T14:00:00Z"), instant("2026-11-30T10:00:00Z"), in: dhaka) == "tonight 8 PM",
-        "Dhaka tonight switch phrase"
+        formatSwitch(instant("2026-12-01T14:00:00Z"), instant("2026-11-30T10:00:00Z"), in: dhaka)
+            == "8 PM tomorrow",
+        "Dhaka tomorrow evening switch phrase"
+    )
+    expect(
+        formatSwitch(instant("2026-12-01T01:30:00Z"), instant("2026-11-30T10:00:00Z"), in: dhaka)
+            == "7:30 AM tomorrow",
+        "Dhaka tomorrow switch keeps minutes"
+    )
+    expect(
+        formatSwitch(instant("2026-12-07T01:00:00Z"), instant("2026-12-05T10:00:00Z"), in: dhaka)
+            == "Mon 7 AM",
+        "Dhaka weekend switch names the weekday"
     )
     expect(
         formatSwitch(instant("2026-11-30T06:00:00Z"), instant("2026-11-30T01:00:00Z"), in: shanghai) == "2 PM",
         "Shanghai same-day switch phrase"
     )
     expect(
-        formatSwitch(instant("2026-12-07T04:00:00Z"), instant("2026-12-07T01:00:00Z"), in: newYork) == "tonight 11 PM",
+        formatSwitch(instant("2026-12-07T04:00:00Z"), instant("2026-12-07T01:00:00Z"), in: newYork) == "11 PM",
         "New York EST switch phrase"
     )
     expect(
@@ -994,13 +1024,43 @@ func runSelfTest() -> Bool {
     )
     expect(
         formatSwitch(instant("2026-03-09T04:00:00Z"), instant("2026-03-08T05:00:00Z"), in: newYork)
-            == "tomorrow 12 AM",
+            == "12 AM tomorrow",
         "New York spring-forward day count"
     )
     expect(
         formatSwitch(instant("2026-11-02T05:00:00Z"), instant("2026-11-01T04:00:00Z"), in: newYork)
-            == "tomorrow 12 AM",
+            == "12 AM tomorrow",
         "New York fall-back day count"
+    )
+
+    expect(
+        formatUntil(instant("2026-11-30T04:00:00Z"), instant("2026-11-30T01:00:00Z"), in: utc) == "until 4 AM",
+        "UTC until phrase"
+    )
+    expect(
+        formatUntil(instant("2026-12-01T01:00:00Z"), instant("2026-11-30T10:00:00Z"), in: dhaka)
+            == "until 7 AM tomorrow",
+        "Dhaka until phrase"
+    )
+    expect(
+        formatUntil(instant("2026-12-07T01:00:00Z"), instant("2026-12-04T10:00:00Z"), in: dhaka)
+            == "until Mon 7 AM",
+        "weekday until phrase"
+    )
+    expect(
+        menuUntilText(instant("2026-11-30T04:00:00Z"), instant("2026-11-30T01:00:00Z"), in: utc)
+            == "Until 4 AM",
+        "UTC menu until line"
+    )
+    expect(
+        menuUntilText(instant("2026-12-01T01:00:00Z"), instant("2026-11-30T10:00:00Z"), in: dhaka)
+            == "Until 7 AM tomorrow",
+        "Dhaka menu until line"
+    )
+    expect(
+        menuUntilText(instant("2026-12-07T01:00:00Z"), instant("2026-12-04T10:00:00Z"), in: dhaka)
+            == "Until Mon 7 AM",
+        "weekday menu until line"
     )
 
     expect(
@@ -1020,7 +1080,7 @@ func runSelfTest() -> Bool {
             nowMs: instant("2026-11-30T10:00:00Z"),
             in: dhaka,
             schedule: schedule
-        ) == "2x at tomorrow 7 AM",
+        ) == "2x at 7 AM tomorrow",
         "next peak rate phrase"
     )
     expect(
@@ -1030,7 +1090,7 @@ func runSelfTest() -> Bool {
             nowMs: instant("2026-12-04T10:00:00Z"),
             in: dhaka,
             schedule: schedule
-        ) == "2x at Mon 7 AM",
+        ) == "2x Mon 7 AM",
         "next weekday rate phrase"
     )
     expect(
@@ -1065,18 +1125,27 @@ func runSelfTest() -> Bool {
         tooltipText(
             peak: true,
             remainingMs: 80 * 60_000,
-            nextRateLabel: "1x at 4 PM",
+            untilLabel: "until 4 PM",
             schedule: schedule
-        ) == "Peak 2x \u{00B7} 1x at 4 PM",
+        ) == "Peak 2x \u{00B7} until 4 PM",
         "tooltip text"
+    )
+    expect(
+        tooltipText(
+            peak: false,
+            remainingMs: 63 * 3_600_000,
+            untilLabel: "until 7 AM tomorrow",
+            schedule: schedule
+        ) == "Off-Peak 1x \u{00B7} until 7 AM tomorrow",
+        "off-peak tooltip text"
     )
     expect(
         accessibilityText(
             peak: true,
             remainingMs: 80 * 60_000,
-            nextRateLabel: "1x at 4 PM",
+            untilLabel: "until 4 PM",
             schedule: schedule
-        ).hasPrefix("DeepSeek Peak 2x, 1 hour 20 minutes left"),
+        ) == "DeepSeek Peak 2x, 1 hour 20 minutes left, until 4 PM",
         "accessibility text"
     )
 
@@ -1471,14 +1540,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let peak = isPeak(now, schedule: schedule)
         let next = nextSwitch(now, schedule: schedule)
         let remaining = next - now
-        let nextPeak = isPeak(next, schedule: schedule)
-        let nextRateLabel = formatNextRate(
-            nextPeak: nextPeak,
-            nextMs: next,
-            nowMs: now,
-            in: timeZone,
-            schedule: schedule
-        )
+        let untilLabel = formatUntil(next, now, in: timeZone)
         let text = pillTextForMode(peak: peak, remainingMs: remaining, mode: mode, schedule: schedule)
         let key = PillRenderKey(text: text, peak: peak, mode: mode)
         if key != lastPillKey {
@@ -1492,13 +1554,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.toolTip = tooltipText(
                 peak: peak,
                 remainingMs: remaining,
-                nextRateLabel: nextRateLabel,
+                untilLabel: untilLabel,
                 schedule: schedule
             )
             button.setAccessibilityLabel(accessibilityText(
                 peak: peak,
                 remainingMs: remaining,
-                nextRateLabel: nextRateLabel,
+                untilLabel: untilLabel,
                 schedule: schedule
             ))
         }
@@ -1511,14 +1573,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let timeZone = displayTimeZone
         let peak = isPeak(now, schedule: schedule)
         let next = nextSwitch(now, schedule: schedule)
-        let nextPeak = isPeak(next, schedule: schedule)
-        let nextRateLabel = formatNextRate(
-            nextPeak: nextPeak,
-            nextMs: next,
-            nowMs: now,
-            in: timeZone,
-            schedule: schedule
-        )
 
         let statusLine = NSMenuItem(
             title: peak ? "Peak 2x" : "Off-Peak 1x",
@@ -1528,9 +1582,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusLine.isEnabled = false
         menu.addItem(statusLine)
 
-        let changesLine = NSMenuItem(title: "Changes to " + nextRateLabel, action: nil, keyEquivalent: "")
-        changesLine.isEnabled = false
-        menu.addItem(changesLine)
+        let untilLine = NSMenuItem(title: menuUntilText(next, now, in: timeZone), action: nil, keyEquivalent: "")
+        untilLine.isEnabled = false
+        menu.addItem(untilLine)
         menu.addItem(NSMenuItem.separator())
 
         let abbreviation = timeZone.abbreviation(for: Date(timeIntervalSince1970: Double(now) / 1000))
