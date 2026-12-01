@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "timezone": "UTC",
+  "defaultDisplayTimeZone": "Asia/Dhaka",
+  "weekdays": [1, 2, 3, 4, 5],
+  "peakWindowsUtc": [
+    [60, 240],
+    [360, 600]
+  ],
+  "rates": {
+    "peak": {
+      "multiplier": 2,
+      "label": "Peak",
+      "short": "2x"
+    },
+    "offPeak": {
+      "multiplier": 1,
+      "label": "Off-Peak",
+      "short": "1x"
+    }
+  },
+  "testVectors": [
+    {
+      "name": "utc-monday-before-peak",
+      "utc": "2026-11-30T00:30:00.000Z",
+      "timeZone": "UTC",
+      "isPeak": false,
+      "multiplier": 1,
+      "nextSwitch": "2026-11-30T01:00:00.000Z",
+      "prevSwitch": "2026-11-27T10:00:00.000Z",
+      "windowStart": "2026-11-27T10:00:00.000Z",
+      "progress": 0.992063
+    },
+    {
+      "name": "utc-monday-peak-start",
+      "utc": "2026-11-30T01:00:00.000Z",
+      "timeZone": "UTC",
+      "isPeak": true,
+      "multiplier": 2,
+      "nextSwitch": "2026-11-30T04:00:00.000Z",
+      "prevSwitch": "2026-11-30T01:00:00.000Z",
+      "windowStart": "2026-11-30T01:00:00.000Z",
+      "progress": 0
+    },
+    {
+      "name": "utc-monday-mid-peak",
+      "utc": "2026-11-30T02:30:00.000Z",
+      "timeZone": "UTC",
+      "isPeak": true,
+      "multiplier": 2,
+      "nextSwitch": "2026-11-30T04:00:00.000Z",
+      "prevSwitch": "2026-11-30T01:00:00.000Z",
+      "windowStart": "2026-11-30T01:00:00.000Z",
+      "progress": 0.5
+    },
+    {
+      "name": "dhaka-monday-0700-peak",
+      "utc": "2026-11-30T01:00:00.000Z",
+      "timeZone": "Asia/Dhaka",
+      "isPeak": true,
+      "multiplier": 2,
+      "nextSwitch": "2026-11-30T04:00:00.000Z",
+      "prevSwitch": "2026-11-30T01:00:00.000Z",
+      "windowStart": "2026-11-30T01:00:00.000Z",
+      "progress": 0
+    },
+    {
+      "name": "dhaka-monday-1300-peak",
+      "utc": "2026-11-30T07:00:00.000Z",
+      "timeZone": "Asia/Dhaka",
+      "isPeak": true,
+      "multiplier": 2,
+      "nextSwitch": "2026-11-30T10:00:00.000Z",
+      "prevSwitch": "2026-11-30T06:00:00.000Z",
+      "windowStart": "2026-11-30T06:00:00.000Z",
+      "progress": 0.25
+    },
+    {
+      "name": "shanghai-monday-0900-peak",
+      "utc": "2026-11-30T01:00:00.000Z",
+      "timeZone": "Asia/Shanghai",
+      "isPeak": true,
+      "multiplier": 2,
+      "nextSwitch": "2026-11-30T04:00:00.000Z",
+      "prevSwitch": "2026-11-30T01:00:00.000Z",
+      "windowStart": "2026-11-30T01:00:00.000Z",
+      "progress": 0
+    },
+    {
+      "name": "shanghai-monday-1700-peak",
+      "utc": "2026-11-30T09:00:00.000Z",
+      "timeZone": "Asia/Shanghai",
+      "isPeak": true,
+      "multiplier": 2,
+      "nextSwitch": "2026-11-30T10:00:00.000Z",
+      "prevSwitch": "2026-11-30T06:00:00.000Z",
+      "windowStart": "2026-11-30T06:00:00.000Z",
+      "progress": 0.75
+    },
+    {
+      "name": "new-york-est-sunday-2000-peak",
+      "utc": "2026-12-07T01:00:00.000Z",
+      "timeZone": "America/New_York",
+      "isPeak": true,
+      "multiplier": 2,
+      "nextSwitch": "2026-12-07T04:00:00.000Z",
+      "prevSwitch": "2026-12-07T01:00:00.000Z",
+      "windowStart": "2026-12-07T01:00:00.000Z",
+      "progress": 0
+    },
+    {
+      "name": "new-york-est-monday-0600-off-peak",
+      "utc": "2026-12-07T11:00:00.000Z",
+      "timeZone": "America/New_York",
+      "isPeak": false,
+      "multiplier": 1,
+      "nextSwitch": "2026-12-08T01:00:00.000Z",
+      "prevSwitch": "2026-12-07T10:00:00.000Z",
+      "windowStart": "2026-12-07T10:00:00.000Z",
+      "progress": 0.066667
+    },
+    {
+      "name": "new-york-edt-monday-0530-peak",
+      "utc": "2026-07-06T09:30:00.000Z",
+      "timeZone": "America/New_York",
+      "isPeak": true,
+      "multiplier": 2,
+      "nextSwitch": "2026-07-06T10:00:00.000Z",
+      "prevSwitch": "2026-07-06T06:00:00.000Z",
+      "windowStart": "2026-07-06T06:00:00.000Z",
+      "progress": 0.875
+    },
+    {
+      "name": "new-york-edt-monday-0100-off-peak",
+      "utc": "2026-07-06T05:00:00.000Z",
+      "timeZone": "America/New_York",
+      "isPeak": false,
+      "multiplier": 1,
+      "nextSwitch": "2026-07-06T06:00:00.000Z",
+      "prevSwitch": "2026-07-06T04:00:00.000Z",
+      "windowStart": "2026-07-06T04:00:00.000Z",
+      "progress": 0.5
+    },
+    {
+      "name": "year-rollover-thursday-1600-off-peak",
+      "utc": "2026-12-31T10:00:00.000Z",
+      "timeZone": "UTC",
+      "isPeak": false,
+      "multiplier": 1,
+      "nextSwitch": "2027-01-01T01:00:00.000Z",
+      "prevSwitch": "2026-12-31T10:00:00.000Z",
+      "windowStart": "2026-12-31T10:00:00.000Z",
+      "progress": 0
+    },
+    {
+      "name": "utc-saturday-weekend",
+      "utc": "2026-12-05T12:00:00.000Z",
+      "timeZone": "UTC",
+      "isPeak": false,
+      "multiplier": 1,
+      "nextSwitch": "2026-12-07T01:00:00.000Z",
+      "prevSwitch": "2026-12-04T10:00:00.000Z",
+      "windowStart": "2026-12-04T10:00:00.000Z",
+      "progress": 0.412698
+    }
+  ]
+}
