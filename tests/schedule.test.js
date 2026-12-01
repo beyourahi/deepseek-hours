@@ -981,3 +981,203 @@ test('dshDaySchedule keeps 23h and 25h DST days contiguous', function () {
   ]);
   assertContiguous(fall);
 });
+
+test('dshResolveTimeZone reads $system.timeZone() object results', function () {
+  const accepted = ['Asia/Tokyo', 'America/New_York', 'Asia/Dhaka'];
+  const withIdentifier = loadApi({
+    Intl: makeIntl('Asia/Tokyo', accepted),
+    $getenv: env(''),
+    $system: {
+      timeZone: function () {
+        return { identifier: 'America/New_York', abbreviation: 'EST', offsetSeconds: -18000 };
+      }
+    }
+  });
+  assert.equal(withIdentifier.dshResolveTimeZone(), 'America/New_York');
+
+  const offsetOnly = loadApi({
+    Intl: makeIntl('Asia/Tokyo', accepted),
+    $getenv: env(''),
+    $system: {
+      timeZone: function () {
+        return { abbreviation: 'EST', offsetSeconds: -18000 };
+      }
+    }
+  });
+  assert.equal(offsetOnly.dshResolveTimeZone(), '-05:00');
+
+  const plusOffset = loadApi({
+    Intl: makeIntl('Asia/Tokyo', accepted),
+    $getenv: env(''),
+    $system: {
+      timeZone: function () {
+        return { offsetSeconds: 19800 };
+      }
+    }
+  });
+  assert.equal(plusOffset.dshResolveTimeZone(), '+05:30');
+
+  const stringValue = loadApi({
+    Intl: makeIntl('Asia/Tokyo', accepted),
+    $getenv: env(''),
+    $system: { timeZone: 'America/New_York' }
+  });
+  assert.equal(stringValue.dshResolveTimeZone(), 'America/New_York');
+
+  for (const returned of [null, undefined, {}, { identifier: '' }]) {
+    const apiWith = loadApi({
+      Intl: makeIntl('Asia/Tokyo', accepted),
+      $getenv: env(''),
+      $system: {
+        timeZone: function () {
+          return returned;
+        }
+      }
+    });
+    assert.equal(apiWith.dshResolveTimeZone(), 'Asia/Tokyo', 'falls through for ' + JSON.stringify(returned));
+  }
+
+  const throwing = loadApi({
+    Intl: makeIntl('Asia/Tokyo', accepted),
+    $getenv: env(''),
+    $system: {
+      timeZone: function () {
+        throw new Error('no zone');
+      }
+    }
+  });
+  assert.equal(throwing.dshResolveTimeZone(), 'Asia/Tokyo');
+
+  const oversized = loadApi({
+    Intl: makeIntl('Asia/Tokyo', accepted),
+    $getenv: env(''),
+    $system: {
+      timeZone: function () {
+        return { offsetSeconds: 60000 };
+      }
+    }
+  });
+  assert.equal(oversized.dshResolveTimeZone(), 'Asia/Tokyo');
+});
+
+test('dshParts and dshDaySchedule start on the civil day when DST skips local midnight', function () {
+  const cairoMs = Date.parse('2026-04-24T12:00:00Z');
+  const cairo = plain(api.dshParts(cairoMs, 'Africa/Cairo'));
+  assert.equal(cairo.year, 2026);
+  assert.equal(cairo.month, 4);
+  assert.equal(cairo.day, 24);
+  assert.equal(cairo.dayStartMs, Date.parse('2026-04-23T22:00:00Z'));
+  assert.equal(plain(api.dshParts(cairo.dayStartMs, 'Africa/Cairo')).day, 24, 'day start is on the target civil day');
+  assert.equal(
+    plain(api.dshParts(cairo.dayStartMs - 1, 'Africa/Cairo')).day,
+    23,
+    'a millisecond before the start is the previous day'
+  );
+
+  const cairoDay = api.dshDaySchedule(cairoMs, 'Africa/Cairo');
+  assert.equal(cairoDay.dayStartMs, Date.parse('2026-04-23T22:00:00Z'));
+  assert.equal(cairoDay.dayEndMs, Date.parse('2026-04-24T21:00:00Z'));
+  assert.equal(cairoDay.dayEndMs - cairoDay.dayStartMs, 23 * 3600000);
+  assertContiguous(cairoDay);
+  const cairoPrevious = api.dshDaySchedule(cairo.dayStartMs - 1, 'Africa/Cairo');
+  assert.equal(cairoPrevious.dayEndMs, cairoDay.dayStartMs, 'no overlap with the previous day');
+
+  const havanaMs = Date.parse('2026-03-08T12:00:00Z');
+  const havana = plain(api.dshParts(havanaMs, 'America/Havana'));
+  assert.equal(havana.day, 8);
+  assert.equal(havana.dayStartMs, Date.parse('2026-03-08T05:00:00Z'));
+  assert.equal(plain(api.dshParts(havana.dayStartMs - 1, 'America/Havana')).day, 7);
+  const havanaDay = api.dshDaySchedule(havanaMs, 'America/Havana');
+  assert.equal(havanaDay.dayStartMs, Date.parse('2026-03-08T05:00:00Z'));
+  assert.equal(havanaDay.dayEndMs, Date.parse('2026-03-09T04:00:00Z'));
+  assert.equal(havanaDay.dayEndMs - havanaDay.dayStartMs, 23 * 3600000);
+  assertContiguous(havanaDay);
+});
+
+test('dshStatus reads rate metadata from the loaded schedule', function () {
+  const custom = JSON.parse(JSON.stringify(SCHEDULE_JSON));
+  custom.rates = {
+    peak: { multiplier: 3, label: 'Surge', short: '3x' },
+    offPeak: { multiplier: 0.5, label: 'Saver', short: '0.5x' }
+  };
+  const customApi = loadApi({
+    $file: fileWith(function () {
+      return custom;
+    })
+  });
+  const peak = customApi.dshStatus(MON_0700, 'Asia/Dhaka');
+  assert.equal(peak.multiplier, 3);
+  assert.equal(peak.label, 'Surge');
+  assert.equal(peak.short, '3x');
+  assert.equal(peak.nextRateLabel, '0.5x at 10 AM');
+  const offPeak = customApi.dshStatus(MON_1000, 'Asia/Dhaka');
+  assert.equal(offPeak.multiplier, 0.5);
+  assert.equal(offPeak.label, 'Saver');
+  assert.equal(offPeak.short, '0.5x');
+  assert.equal(offPeak.nextRateLabel, '3x at 12 PM');
+});
+
+test('dshStatus and dshDaySchedule read schedule.json once per call', function () {
+  let reads = 0;
+  const counting = loadApi({
+    $file: {
+      exists: function () {
+        return true;
+      },
+      read: function () {
+        return '';
+      },
+      readJSON: function () {
+        reads += 1;
+        return JSON.parse(JSON.stringify(SCHEDULE_JSON));
+      }
+    }
+  });
+  reads = 0;
+  counting.dshStatus(MON_0700, 'Asia/Dhaka');
+  assert.equal(reads, 1, 'dshStatus reads the schedule once');
+  reads = 0;
+  counting.dshDaySchedule(MON_0700, 'Asia/Dhaka');
+  assert.equal(reads, 1, 'dshDaySchedule reads the schedule once');
+  reads = 0;
+  counting.dshFormatNextRate(true, MON_1000, MON_0700, 'Asia/Dhaka');
+  assert.equal(reads, 1, 'dshFormatNextRate reads the schedule once');
+});
+
+test('dshParseFixedOffset rejects malformed three-digit offsets and normalises zero', function () {
+  assert.equal(api.dshParseFixedOffset('+123'), null);
+  assert.equal(api.dshParseFixedOffset('-123'), null);
+  assert.equal(api.dshParseFixedOffset('UTC+100'), null);
+  assert.equal(api.dshParseFixedOffset('GMT-100'), null);
+  assert.equal(api.dshParseFixedOffset('+0530'), 330);
+  assert.equal(api.dshParseFixedOffset('-0400'), -240);
+  assert.equal(api.dshParseFixedOffset('+0000'), 0);
+  assert.equal(api.dshParseFixedOffset('-0000'), 0);
+  assert.equal(Object.is(api.dshParseFixedOffset('-0'), 0), true);
+  assert.equal(Object.is(api.dshParseFixedOffset('-00:00'), 0), true);
+  assert.equal(api.dshParseFixedOffset('+12'), 720);
+  assert.equal(api.dshParseFixedOffset('-12'), -720);
+  assert.equal(api.dshParseFixedOffset('+1400'), 840);
+  assert.equal(api.dshParseFixedOffset('+1260'), null);
+  assert.equal(api.dshIsValidTimeZone('+123'), false);
+  assert.equal(api.dshIsValidTimeZone('UTC+100'), false);
+});
+
+test('dshValidateUrl allows @ in paths and queries but not userinfo', function () {
+  const accepted = [
+    'https://example.com/@user',
+    'https://example.com/path?email=a@b.com',
+    'http://example.com/#a@b'
+  ];
+  for (const url of accepted) {
+    assert.deepEqual(plain(api.dshParseParam('url=' + url)), { atMs: null, tz: null, url: url }, url + ' is accepted');
+  }
+  const rejected = ['https://user@example.com', 'https://user:pass@example.com/path'];
+  for (const url of rejected) {
+    assert.deepEqual(
+      plain(api.dshParseParam('url=' + url)),
+      { atMs: null, tz: null, url: null },
+      url + ' is rejected'
+    );
+  }
+});

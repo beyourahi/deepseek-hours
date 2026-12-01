@@ -119,7 +119,10 @@ declare const $file: {
   readJSON(path: string): unknown;
 };
 declare const $system: {
-  timeZone: string;
+  timeZone():
+    | { identifier?: string; abbreviation?: string; offsetSeconds?: number }
+    | null
+    | undefined;
 };
 
 declare namespace JSX {

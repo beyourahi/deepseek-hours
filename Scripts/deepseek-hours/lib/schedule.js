@@ -56,9 +56,9 @@
 /**
  * @typedef {object} DshStatus
  * @property {boolean} peak
- * @property {1 | 2} multiplier
- * @property {'Peak' | 'Off-Peak'} label
- * @property {'2x' | '1x'} short
+ * @property {number} multiplier
+ * @property {string} label
+ * @property {string} short
  * @property {number} nextMs
  * @property {string} nextLabel
  * @property {boolean} nextPeak
@@ -174,12 +174,14 @@ function dshParseFixedOffset(tz) {
   if (/^(?:UTC|GMT|Z)$/i.test(value)) {
     return 0;
   }
-  const match = /^(?:UTC|GMT)?([+-])(\d{1,2})(?::?(\d{2}))?$/i.exec(value);
+  const match = /^(?:UTC|GMT)?([+-])(?:(\d{1,2}):(\d{2})|(\d{2})(\d{2})|(\d{1,2}))$/i.exec(value);
   if (!match) {
     return null;
   }
-  const hours = Number(match[2]);
-  const minutes = Number(match[3] === undefined ? '0' : match[3]);
+  const hoursText = match[2] !== undefined ? match[2] : match[4] !== undefined ? match[4] : match[6];
+  const minutesText = match[3] !== undefined ? match[3] : match[5] !== undefined ? match[5] : '0';
+  const hours = Number(hoursText);
+  const minutes = Number(minutesText);
   if (!Number.isInteger(hours) || !Number.isInteger(minutes) || minutes > 59 || hours > 14) {
     return null;
   }
@@ -187,7 +189,7 @@ function dshParseFixedOffset(tz) {
   if (total < -720 || total > 840) {
     return null;
   }
-  return total;
+  return total === 0 ? 0 : total;
 }
 
 /**
@@ -229,14 +231,56 @@ function dshEnv(key) {
 }
 
 /**
+ * Render a bounded offset in minutes as a fixed UTC zone, e.g. -300 -> "-05:00".
+ *
+ * @param {number} totalMinutes
+ * @returns {string}
+ */
+function dshFormatOffsetMinutes(totalMinutes) {
+  const sign = totalMinutes < 0 ? '-' : '+';
+  const absolute = Math.abs(totalMinutes);
+  const hours = Math.floor(absolute / 60);
+  const minutes = absolute % 60;
+  const hourText = hours < 10 ? '0' + hours : String(hours);
+  const minuteText = minutes < 10 ? '0' + minutes : String(minutes);
+  return sign + hourText + ':' + minuteText;
+}
+
+/**
+ * Read the device time zone. Runtime 0.2.1+ exposes `$system.timeZone()` as a
+ * method returning `{ identifier, abbreviation, offsetSeconds }`; older
+ * runtimes and test doubles may expose a plain string.
+ *
  * @returns {string}
  */
 function dshSystemTimeZone() {
-  if (typeof $system === 'undefined') {
+  if (typeof $system === 'undefined' || $system === null) {
     return '';
   }
-  const value = $system.timeZone;
-  return typeof value === 'string' ? value : '';
+  let value;
+  try {
+    const source = $system.timeZone;
+    value = typeof source === 'function' ? source() : source;
+  } catch (error) {
+    return '';
+  }
+  if (typeof value === 'string') {
+    return value;
+  }
+  if (dshIsRecord(value)) {
+    const identifier = value.identifier;
+    if (typeof identifier === 'string' && identifier.trim() !== '') {
+      return identifier;
+    }
+    const offsetSeconds = dshFiniteNumber(value.offsetSeconds);
+    if (offsetSeconds !== null) {
+      const totalMinutes = Math.round(offsetSeconds / 60);
+      if (totalMinutes >= -720 && totalMinutes <= 840) {
+        return dshFormatOffsetMinutes(totalMinutes);
+      }
+    }
+  }
+  return '';
 }
 
 /**
@@ -653,12 +697,14 @@ function dshPeakWindows() {
 }
 
 /**
+ * @param {DshSchedule} [schedule]
  * @returns {number[]}
  */
-function dshBoundaries() {
+function dshBoundaries(schedule) {
+  const data = schedule === undefined ? dshScheduleData() : schedule;
   /** @type {number[]} */
   const boundaries = [];
-  for (const window of dshScheduleData().peakWindowsUtc) {
+  for (const window of data.peakWindowsUtc) {
     boundaries.push(window[0]);
     boundaries.push(window[1]);
   }
@@ -670,10 +716,12 @@ function dshBoundaries() {
 
 /**
  * @param {number} dow
+ * @param {DshSchedule} [schedule]
  * @returns {boolean}
  */
-function dshIsWeekday(dow) {
-  return dshScheduleData().weekdays.indexOf(dow) !== -1;
+function dshIsWeekday(dow, schedule) {
+  const data = schedule === undefined ? dshScheduleData() : schedule;
+  return data.weekdays.indexOf(dow) !== -1;
 }
 
 /**
@@ -714,12 +762,11 @@ function dshFixedParts(ms, offsetMinutes, timeZone) {
 }
 
 /**
- * @param {number} ms
  * @param {string} timeZone
- * @returns {{year: number, month: number, day: number, minute: number, offsetMinutes: number}}
+ * @returns {Intl.DateTimeFormat}
  */
-function dshIntlLocalParts(ms, timeZone) {
-  const formatter = new Intl.DateTimeFormat('en-US', {
+function dshIntlFormatter(timeZone) {
+  return new Intl.DateTimeFormat('en-US', {
     timeZone: timeZone,
     hourCycle: 'h23',
     year: 'numeric',
@@ -728,6 +775,14 @@ function dshIntlLocalParts(ms, timeZone) {
     hour: '2-digit',
     minute: '2-digit'
   });
+}
+
+/**
+ * @param {Intl.DateTimeFormat} formatter
+ * @param {number} ms
+ * @returns {{year: number, month: number, day: number, minute: number, offsetMinutes: number}}
+ */
+function dshIntlReadParts(formatter, ms) {
   const formatted = formatter.formatToParts(new Date(ms));
   let year = NaN;
   let month = NaN;
@@ -754,7 +809,7 @@ function dshIntlLocalParts(ms, timeZone) {
     !Number.isFinite(hour) ||
     !Number.isFinite(minute)
   ) {
-    throw new RangeError('deepseek-hours: unsupported time zone ' + timeZone);
+    throw new RangeError('deepseek-hours: unsupported time zone');
   }
   const hour24 = hour === 24 ? 0 : hour;
   const civilMs = Date.UTC(year, month - 1, day, hour24, minute);
@@ -771,29 +826,90 @@ function dshIntlLocalParts(ms, timeZone) {
 /**
  * @param {number} ms
  * @param {string} timeZone
+ * @returns {{year: number, month: number, day: number, minute: number, offsetMinutes: number}}
+ */
+function dshIntlLocalParts(ms, timeZone) {
+  return dshIntlReadParts(dshIntlFormatter(timeZone), ms);
+}
+
+/**
+ * Civil day ordinal (days since the Unix epoch) for an instant in an IANA zone.
+ *
+ * @param {Intl.DateTimeFormat} formatter
+ * @param {number} ms
+ * @returns {number}
+ */
+function dshIntlCivilDay(formatter, ms) {
+  const parts = dshIntlReadParts(formatter, ms);
+  return Math.floor(Date.UTC(parts.year, parts.month - 1, parts.day) / 86400000);
+}
+
+/**
+ * Earliest instant whose civil date is (year, month, day) in an IANA zone.
+ *
+ * A plain local-midnight probe oscillates when DST skips midnight (00:00 ->
+ * 01:00), so narrow down the first millisecond with the target civil day with a
+ * monotonic binary search over a window that always brackets the boundary.
+ *
+ * @param {Intl.DateTimeFormat} formatter
+ * @param {number} year
+ * @param {number} month
+ * @param {number} day
+ * @returns {number}
+ */
+function dshIntlDayStartMs(formatter, year, month, day) {
+  const civilDayMs = Date.UTC(year, month - 1, day);
+  const target = Math.floor(civilDayMs / 86400000);
+  const probe = dshIntlReadParts(formatter, civilDayMs + 12 * 3600000);
+  const approximate = civilDayMs - probe.offsetMinutes * 60000;
+  let lo = approximate - 36 * 3600000;
+  let hi = approximate + 36 * 3600000;
+  while (dshIntlCivilDay(formatter, lo) >= target) {
+    lo -= 24 * 3600000;
+  }
+  while (dshIntlCivilDay(formatter, hi) < target) {
+    hi += 24 * 3600000;
+  }
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (dshIntlCivilDay(formatter, mid) >= target) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  return hi;
+}
+
+/**
+ * Earliest instant of a civil day in any supported display zone.
+ *
+ * @param {number} year
+ * @param {number} month
+ * @param {number} day
+ * @param {string} timeZone
+ * @returns {number}
+ */
+function dshCivilDayStartMs(year, month, day, timeZone) {
+  const civilDayMs = Date.UTC(year, month - 1, day);
+  const fixed = dshParseFixedOffset(timeZone);
+  if (fixed !== null) {
+    return civilDayMs - fixed * 60000;
+  }
+  return dshIntlDayStartMs(dshIntlFormatter(timeZone), year, month, day);
+}
+
+/**
+ * @param {number} ms
+ * @param {string} timeZone
  * @returns {DshParts}
  */
 function dshIntlParts(ms, timeZone) {
-  const local = dshIntlLocalParts(ms, timeZone);
-  const civilDayMs = Date.UTC(local.year, local.month - 1, local.day);
-  let dayStartMs = civilDayMs - local.offsetMinutes * 60000;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const probe = dshIntlLocalParts(dayStartMs, timeZone);
-    const probeCivilMs = Date.UTC(
-      probe.year,
-      probe.month - 1,
-      probe.day,
-      Math.floor(probe.minute / 60),
-      probe.minute % 60
-    );
-    const corrected = dayStartMs + (civilDayMs - probeCivilMs);
-    if (corrected === dayStartMs) {
-      break;
-    }
-    dayStartMs = corrected;
-  }
+  const formatter = dshIntlFormatter(timeZone);
+  const local = dshIntlReadParts(formatter, ms);
+  const dayStartMs = dshIntlDayStartMs(formatter, local.year, local.month, local.day);
   return {
-    dow: new Date(civilDayMs).getUTCDay(),
+    dow: new Date(Date.UTC(local.year, local.month - 1, local.day)).getUTCDay(),
     minute: local.minute,
     dayStartMs: dayStartMs,
     year: local.year,
@@ -823,15 +939,17 @@ function dshParts(ms, timeZone) {
 
 /**
  * @param {number} ms
+ * @param {DshSchedule} [schedule]
  * @returns {boolean}
  */
-function dshIsPeak(ms) {
+function dshIsPeak(ms, schedule) {
   dshRequireFinite(ms);
+  const data = schedule === undefined ? dshScheduleData() : schedule;
   const parts = dshUtcParts(ms);
-  if (!dshIsWeekday(parts.dow)) {
+  if (!dshIsWeekday(parts.dow, data)) {
     return false;
   }
-  for (const window of dshScheduleData().peakWindowsUtc) {
+  for (const window of data.peakWindowsUtc) {
     if (parts.minute >= window[0] && parts.minute < window[1]) {
       return true;
     }
@@ -843,15 +961,17 @@ function dshIsPeak(ms) {
  * First weekday boundary strictly later than ms.
  *
  * @param {number} ms
+ * @param {DshSchedule} [schedule]
  * @returns {number}
  */
-function dshNextSwitch(ms) {
+function dshNextSwitch(ms, schedule) {
   dshRequireFinite(ms);
+  const data = schedule === undefined ? dshScheduleData() : schedule;
   const parts = dshUtcParts(ms);
-  const boundaries = dshBoundaries();
+  const boundaries = dshBoundaries(data);
   for (let dayOffset = 0; dayOffset <= 8; dayOffset += 1) {
     const dow = (parts.dow + dayOffset) % 7;
-    if (!dshIsWeekday(dow)) {
+    if (!dshIsWeekday(dow, data)) {
       continue;
     }
     const dayStartMs = parts.dayStartMs + dayOffset * 86400000;
@@ -869,15 +989,17 @@ function dshNextSwitch(ms) {
  * Last weekday boundary at or before ms.
  *
  * @param {number} ms
+ * @param {DshSchedule} [schedule]
  * @returns {number}
  */
-function dshPrevSwitch(ms) {
+function dshPrevSwitch(ms, schedule) {
   dshRequireFinite(ms);
+  const data = schedule === undefined ? dshScheduleData() : schedule;
   const parts = dshUtcParts(ms);
-  const boundaries = dshBoundaries();
+  const boundaries = dshBoundaries(data);
   for (let dayOffset = 0; dayOffset <= 8; dayOffset += 1) {
     const dow = ((parts.dow - dayOffset) % 7 + 7) % 7;
-    if (!dshIsWeekday(dow)) {
+    if (!dshIsWeekday(dow, data)) {
       continue;
     }
     const dayStartMs = parts.dayStartMs - dayOffset * 86400000;
@@ -954,12 +1076,14 @@ function dshFormatSwitch(nextMs, nowMs, timeZone) {
  * @param {number} nextMs
  * @param {number} nowMs
  * @param {string} [timeZone]
+ * @param {DshSchedule} [schedule]
  * @returns {string}
  */
-function dshFormatNextRate(nextPeak, nextMs, nowMs, timeZone) {
+function dshFormatNextRate(nextPeak, nextMs, nowMs, timeZone, schedule) {
   dshRequireFinite(nextMs);
   dshRequireFinite(nowMs);
-  const rates = dshScheduleData().rates;
+  const data = schedule === undefined ? dshScheduleData() : schedule;
+  const rates = data.rates;
   const rate = nextPeak ? rates.peak : rates.offPeak;
   return rate.short + ' at ' + dshFormatSwitch(nextMs, nowMs, timeZone);
 }
@@ -998,26 +1122,28 @@ function dshFormatDuration(remainingMs) {
  */
 function dshStatus(ms, timeZone) {
   dshRequireFinite(ms);
+  const schedule = dshScheduleData();
   const zone = dshResolveTimeZone(timeZone);
-  const peak = dshIsPeak(ms);
-  const nextMs = dshNextSwitch(ms);
-  const windowStartMs = dshPrevSwitch(ms);
+  const peak = dshIsPeak(ms, schedule);
+  const rate = peak ? schedule.rates.peak : schedule.rates.offPeak;
+  const nextMs = dshNextSwitch(ms, schedule);
+  const windowStartMs = dshPrevSwitch(ms, schedule);
   const windowDurationMs = nextMs - windowStartMs;
   const rawProgress = windowDurationMs > 0 ? (ms - windowStartMs) / windowDurationMs : 0;
   const progress = rawProgress < 0 ? 0 : rawProgress > 1 ? 1 : rawProgress;
-  const nextPeak = dshIsPeak(nextMs);
+  const nextPeak = dshIsPeak(nextMs, schedule);
   return {
     peak: peak,
-    multiplier: peak ? 2 : 1,
-    label: peak ? 'Peak' : 'Off-Peak',
-    short: peak ? '2x' : '1x',
+    multiplier: rate.multiplier,
+    label: rate.label,
+    short: rate.short,
     nextMs: nextMs,
     nextLabel: dshFormatSwitch(nextMs, ms, zone),
     nextPeak: nextPeak,
     windowStartMs: windowStartMs,
     windowDurationMs: windowDurationMs,
     progress: progress,
-    nextRateLabel: dshFormatNextRate(nextPeak, nextMs, ms, zone),
+    nextRateLabel: dshFormatNextRate(nextPeak, nextMs, ms, zone, schedule),
     remainingMs: nextMs - ms,
     remainingLabel: dshFormatDuration(nextMs - ms),
     timeZone: zone
@@ -1032,24 +1158,8 @@ function dshStatus(ms, timeZone) {
  * @returns {number}
  */
 function dshNextDayStartMs(parts, timeZone) {
-  const target = Date.UTC(parts.year, parts.month - 1, parts.day + 1);
-  let candidate = target - parts.offsetMinutes * 60000;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const probe = dshParts(candidate, timeZone);
-    const probeCivilMs = Date.UTC(
-      probe.year,
-      probe.month - 1,
-      probe.day,
-      Math.floor(probe.minute / 60),
-      probe.minute % 60
-    );
-    const corrected = candidate + (target - probeCivilMs);
-    if (corrected === candidate) {
-      break;
-    }
-    candidate = corrected;
-  }
-  return candidate;
+  const target = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + 1));
+  return dshCivilDayStartMs(target.getUTCFullYear(), target.getUTCMonth() + 1, target.getUTCDate(), timeZone);
 }
 
 /**
@@ -1061,6 +1171,7 @@ function dshNextDayStartMs(parts, timeZone) {
  */
 function dshDaySchedule(ms, timeZone) {
   dshRequireFinite(ms);
+  const schedule = dshScheduleData();
   const zone = dshResolveTimeZone(timeZone);
   const parts = dshParts(ms, zone);
   const dayStartMs = parts.dayStartMs;
@@ -1072,14 +1183,14 @@ function dshDaySchedule(ms, timeZone) {
   const segments = [];
   let cursor = dayStartMs;
   while (cursor < dayEndMs) {
-    let endMs = dshNextSwitch(cursor);
+    let endMs = dshNextSwitch(cursor, schedule);
     if (endMs > dayEndMs) {
       endMs = dayEndMs;
     }
     if (endMs <= cursor) {
       throw new RangeError('deepseek-hours: segment did not advance');
     }
-    const peak = dshIsPeak(cursor);
+    const peak = dshIsPeak(cursor, schedule);
     segments.push({
       startMs: cursor,
       endMs: endMs,
@@ -1125,9 +1236,6 @@ function dshValidateUrl(value) {
     return null;
   }
   if (/[\s\u0000-\u001F\u007F\\]/.test(value)) {
-    return null;
-  }
-  if (value.indexOf('@') !== -1) {
     return null;
   }
   const match = /^(https?):\/\/([^/?#@:\\\s]+)(?::(\d{1,5}))?([/?#]\S*)?$/i.exec(value);

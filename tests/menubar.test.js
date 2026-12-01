@@ -35,7 +35,8 @@ test('schedule.json canonical UTC windows match the UTC+6 Swift port', function 
   assert.ok(SCHEDULE.includes("readJSON('schedule.json')"), 'schedule.js loads schedule.json');
   assert.ok(SCHEDULE.includes('peakWindowsUtc'), 'schedule.js mirrors the UTC windows');
   assert.ok(SCHEDULE.includes('dshBuiltinSchedule'), 'schedule.js carries the built-in fallback');
-  assert.ok(SCHEDULE.includes('dshIsWeekday(dow)'), 'schedule.js gates weekdays from the schedule');
+  assert.ok(/function dshIsWeekday\(dow,\s*schedule\)/.test(SCHEDULE), 'schedule.js gates weekdays from the schedule');
+  assert.ok(/if \(!dshIsWeekday\(dow, data\)\)/.test(SCHEDULE), 'peak detection gates weekdays from the schedule');
 });
 
 test('the Swift binary stays a menu bar only app', function () {
