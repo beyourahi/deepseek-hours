@@ -103,7 +103,7 @@ test('the Swift source carries the WCAG pill colours', function () {
 });
 
 test('the Swift menu holds the schedule lines and actions', function () {
-  for (const token of ['Refresh', 'Quit', 'Changes', 'Peak 2x', 'Off-Peak 1x']) {
+  for (const token of ['Refresh', 'Quit', 'menuUntilText', 'Peak 2x', 'Off-Peak 1x']) {
     assert.equal(SWIFT.includes(token), true, 'menu source contains ' + token);
   }
   assert.ok(SWIFT.includes('keyEquivalent: "r"'), 'Refresh has the r key');
@@ -151,6 +151,7 @@ test('the Swift self test loads schedule.json and checks every vector', function
   assert.ok(SWIFT.includes('windowProgress'), 'the self test checks window progress');
   assert.ok(SWIFT.includes('formatDuration'), 'the self test checks durations');
   assert.ok(SWIFT.includes('formatSwitch'), 'the self test checks switch phrases');
+  assert.ok(SWIFT.includes('formatUntil'), 'the self test checks until phrases');
   assert.ok(SWIFT.includes('formatNextRate'), 'the self test checks next-rate phrases');
   assert.ok(SWIFT.includes('daySchedule'), 'the self test checks the day schedule');
   assert.ok(SWIFT.includes('nextPillUpdateMs'), 'the self test checks timer alignment');
