@@ -205,6 +205,54 @@ test('a non-blocking flock guard prevents duplicate menu bar instances', functio
   assert.ok(SWIFT.includes('isSelfTest'), 'the self test bypasses the lock');
 });
 
+test('a contended primary lock never falls back to the temporary lock', function () {
+  for (const token of [
+    'enum LockAttempt',
+    'case acquired',
+    'case contended',
+    'case unavailable',
+    'acquireWithFallback',
+    'EWOULDBLOCK',
+    'EAGAIN'
+  ]) {
+    assert.equal(SWIFT.includes(token), true, 'lock source contains ' + token);
+  }
+  assert.ok(
+    /case\s+\.contended\s*:[\s\S]{0,80}?return nil/.test(SWIFT),
+    'a contended primary returns nil instead of acquiring the fallback'
+  );
+  assert.ok(
+    /acquireWithFallback\(\s*primaryPath:\s*defaultLockPath\(\)/.test(SWIFT),
+    'the default lock is acquired through the fallback-aware helper'
+  );
+  assert.ok(
+    SWIFT.includes('acquireWithFallback(primaryPath: primaryPath, fallbackPath: fallbackPath)'),
+    'the self test covers the contended and unavailable fallback paths'
+  );
+});
+
+test('a timer tick does not rebuild the dropdown while it is open', function () {
+  for (const token of [
+    'private var isMenuOpen = false',
+    'private var menuRefreshPending = false',
+    'func menuWillOpen(_ menu: NSMenu)',
+    'func menuDidClose(_ menu: NSMenu)'
+  ]) {
+    assert.equal(SWIFT.includes(token), true, 'menu source contains ' + token);
+  }
+  assert.ok(
+    /if\s+isMenuOpen\s*\{[\s\S]{0,200}?menuRefreshPending\s*=\s*true[\s\S]{0,80}?\}\s*else\s*\{[\s\S]{0,200}?rebuildMenu\(/.test(SWIFT),
+    'refresh defers the rebuild while the menu is open'
+  );
+  const didCloseStart = SWIFT.indexOf('func menuDidClose(_ menu: NSMenu)');
+  const needsUpdateStart = SWIFT.indexOf('func menuNeedsUpdate(_ menu: NSMenu)');
+  assert.ok(didCloseStart > -1 && needsUpdateStart > didCloseStart, 'menu delegate callbacks are ordered');
+  const closeHandler = SWIFT.slice(didCloseStart, needsUpdateStart);
+  assert.ok(closeHandler.includes('isMenuOpen = false'), 'closing the menu clears the open flag');
+  assert.ok(closeHandler.includes('menuRefreshPending'), 'closing the menu checks for a deferred refresh');
+  assert.ok(closeHandler.includes('rebuildMenu('), 'closing the menu applies the deferred rebuild');
+});
+
 test('Swift and shell sources carry no emoji', function () {
   const sources = [
     { name: 'DeepSeekHours.swift', source: SWIFT },

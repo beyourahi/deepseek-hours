@@ -831,6 +831,12 @@ func deliverNotification(title: String, subtitle: String, body: String) async {
 
 // MARK: - Single-Instance Lock
 
+enum LockAttempt {
+    case acquired(SingleInstanceLock)
+    case contended
+    case unavailable
+}
+
 final class SingleInstanceLock {
     private let fd: Int32
     let path: String
@@ -856,23 +862,45 @@ final class SingleInstanceLock {
         }
     }
 
-    static func acquire(path: String) -> SingleInstanceLock? {
+    static func acquire(path: String) -> LockAttempt {
         let fd = Darwin.open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         guard fd >= 0 else {
-            return nil
+            return .unavailable
         }
         if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            let code = errno
             Darwin.close(fd)
-            return nil
+            if code == EWOULDBLOCK || code == EAGAIN {
+                return .contended
+            }
+            return .unavailable
         }
-        return SingleInstanceLock(fd: fd, path: path)
+        return .acquired(SingleInstanceLock(fd: fd, path: path))
+    }
+
+    static func acquireWithFallback(primaryPath: String, fallbackPath: String) -> SingleInstanceLock? {
+        switch acquire(path: primaryPath) {
+        case .acquired(let lock):
+            return lock
+        case .contended:
+            return nil
+        case .unavailable:
+            return acquireFallback(path: fallbackPath)
+        }
+    }
+
+    private static func acquireFallback(path: String) -> SingleInstanceLock? {
+        if case .acquired(let lock) = acquire(path: path) {
+            return lock
+        }
+        return nil
     }
 
     static func acquireDefault() -> SingleInstanceLock? {
-        if let lock = acquire(path: defaultLockPath()) {
-            return lock
-        }
-        return acquire(path: NSTemporaryDirectory() + "com.beyourahi.deepseek-hours.menubar.lock")
+        return acquireWithFallback(
+            primaryPath: defaultLockPath(),
+            fallbackPath: NSTemporaryDirectory() + "com.beyourahi.deepseek-hours.menubar.lock"
+        )
     }
 
     func release() {
@@ -1273,10 +1301,14 @@ func runSelfTest() -> Bool {
     }
 
     let lockPath = NSTemporaryDirectory() + "deepseek-hours-self-test-\(UUID().uuidString).lock"
-    if let first = SingleInstanceLock.acquire(path: lockPath) {
-        expect(SingleInstanceLock.acquire(path: lockPath) == nil, "second lock is refused")
+    if case .acquired(let first) = SingleInstanceLock.acquire(path: lockPath) {
+        if case .contended = SingleInstanceLock.acquire(path: lockPath) {
+            expect(true, "second lock is refused")
+        } else {
+            expect(false, "second lock is refused")
+        }
         first.release()
-        if let second = SingleInstanceLock.acquire(path: lockPath) {
+        if case .acquired(let second) = SingleInstanceLock.acquire(path: lockPath) {
             second.release()
             expect(true, "released lock can be reacquired")
         } else {
@@ -1286,6 +1318,40 @@ func runSelfTest() -> Bool {
         expect(false, "temp lock acquired")
     }
     _ = try? FileManager.default.removeItem(atPath: lockPath)
+
+    let primaryPath = NSTemporaryDirectory() + "deepseek-hours-self-test-primary-\(UUID().uuidString).lock"
+    let fallbackPath = NSTemporaryDirectory() + "deepseek-hours-self-test-fallback-\(UUID().uuidString).lock"
+    if case .acquired(let primary) = SingleInstanceLock.acquire(path: primaryPath) {
+        expect(
+            SingleInstanceLock.acquireWithFallback(primaryPath: primaryPath, fallbackPath: fallbackPath) == nil,
+            "contended primary does not fall back"
+        )
+        if case .acquired(let fallbackProbe) = SingleInstanceLock.acquire(path: fallbackPath) {
+            fallbackProbe.release()
+            expect(true, "fallback stays free while the primary is contended")
+        } else {
+            expect(false, "fallback stays free while the primary is contended")
+        }
+        primary.release()
+    } else {
+        expect(false, "primary lock acquired for the fallback test")
+    }
+    let missingDirectory = NSTemporaryDirectory() + "deepseek-hours-missing-\(UUID().uuidString)/menubar.lock"
+    if case .unavailable = SingleInstanceLock.acquire(path: missingDirectory) {
+        expect(true, "an unopenable primary lock path is unavailable")
+    } else {
+        expect(false, "an unopenable primary lock path is unavailable")
+    }
+    let recoverPath = NSTemporaryDirectory() + "deepseek-hours-self-test-recover-\(UUID().uuidString).lock"
+    if let recovered = SingleInstanceLock.acquireWithFallback(primaryPath: missingDirectory, fallbackPath: recoverPath) {
+        recovered.release()
+        expect(true, "unavailable primary falls back")
+    } else {
+        expect(false, "unavailable primary falls back")
+    }
+    _ = try? FileManager.default.removeItem(atPath: primaryPath)
+    _ = try? FileManager.default.removeItem(atPath: fallbackPath)
+    _ = try? FileManager.default.removeItem(atPath: recoverPath)
 
     expect(hexString(pillColor(peak: true)) == peakPillHex, "peak pill colour")
     expect(hexString(pillColor(peak: false)) == offPeakPillHex, "off-peak pill colour")
@@ -1314,6 +1380,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var timer: Timer?
     private var pillRenderKey: PillRenderKey?
     private var lastNotifiedKey: String?
+    private var isMenuOpen = false
+    private var menuRefreshPending = false
 
     private let schedule = builtinSchedule
 
@@ -1422,7 +1490,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 "DeepSeek \(rate.label) \(rate.short), \(spokenDuration(remaining)) remaining, next \(nextRate)"
             )
         }
-        rebuildMenu(now: now, peak: peak, next: next, nextPeak: nextPeak, zone: zone)
+        if isMenuOpen {
+            menuRefreshPending = true
+        } else {
+            rebuildMenu(now: now, peak: peak, next: next, nextPeak: nextPeak, zone: zone)
+        }
     }
 
     private func rebuildMenu(now: Int64, peak: Bool, next: Int64, nextPeak: Bool, zone: TimeZone) {
@@ -1696,6 +1768,22 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         deliverDueAlerts(now: now)
         refresh()
         scheduleTimer()
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        isMenuOpen = true
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        isMenuOpen = false
+        guard menuRefreshPending else {
+            return
+        }
+        menuRefreshPending = false
+        let now = currentEpochMs()
+        let peak = isPeak(now, schedule: schedule)
+        let next = nextSwitch(now, schedule: schedule)
+        rebuildMenu(now: now, peak: peak, next: next, nextPeak: isPeak(next, schedule: schedule), zone: timeZone)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
