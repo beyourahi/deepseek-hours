@@ -589,7 +589,7 @@ func nextAlertEvent(
                         targetMs: target,
                         title: "DeepSeek Hours",
                         subtitle: "Peak in \(leadMinutes) min",
-                        body: "\(rate.short) at \(formatSwitch(target, nowMs, in: timeZone))"
+                        body: "\(rate.short) at \(formatSwitch(target, fireMs, in: timeZone))"
                     )
                     break
                 }
@@ -608,7 +608,7 @@ func nextAlertEvent(
                     targetMs: target,
                     title: "DeepSeek Hours",
                     subtitle: "Off-Peak starts",
-                    body: "\(rate.short) at \(formatSwitch(target, nowMs, in: timeZone))"
+                    body: "\(rate.short) at \(formatSwitch(target, target, in: timeZone))"
                 )
                 if let current = best {
                     if event.fireMs < current.fireMs {
@@ -623,6 +623,63 @@ func nextAlertEvent(
         }
     }
     return best
+}
+
+/// An alert whose fire instant is at most 60 seconds in the past and that has
+/// not been delivered yet. A switch timer, wake, or menu open can refresh just
+/// after a fire instant and cancel the scheduled alert timer, so the app
+/// re-checks this before every reschedule and fires anything still due.
+func dueAlertEvent(
+    nowMs: Int64,
+    leadMinutes: Int,
+    notifyOffPeakStart: Bool,
+    schedule: ScheduleData,
+    timeZone: TimeZone,
+    notified: Set<String> = []
+) -> AlertEvent? {
+    let grace: Int64 = 60_000
+    var candidates: [AlertEvent] = []
+    if leadMinutes > 0 {
+        let leadMs = Int64(leadMinutes) * 60_000
+        var cursor = nowMs - grace - 1
+        for _ in 0..<8 {
+            let target = nextSwitch(cursor, schedule: schedule)
+            if target - leadMs > nowMs {
+                break
+            }
+            if isPeak(target, schedule: schedule) {
+                let fireMs = target - leadMs
+                if fireMs <= nowMs, nowMs - fireMs <= grace {
+                    let rate = schedule.rates.peak
+                    candidates.append(AlertEvent(
+                        key: "peak-lead-" + String(target),
+                        fireMs: fireMs,
+                        targetMs: target,
+                        title: "DeepSeek Hours",
+                        subtitle: "Peak in \(leadMinutes) min",
+                        body: "\(rate.short) at \(formatSwitch(target, fireMs, in: timeZone))"
+                    ))
+                }
+            }
+            cursor = target
+        }
+    }
+    if notifyOffPeakStart {
+        let target = prevSwitch(nowMs, schedule: schedule)
+        if !isPeak(target, schedule: schedule), nowMs - target <= grace {
+            let rate = schedule.rates.offPeak
+            candidates.append(AlertEvent(
+                key: "off-peak-start-" + String(target),
+                fireMs: target,
+                targetMs: target,
+                title: "DeepSeek Hours",
+                subtitle: "Off-Peak starts",
+                body: "\(rate.short) at \(formatSwitch(target, target, in: timeZone))"
+            ))
+        }
+    }
+    let due = candidates.filter { !notified.contains($0.key) }
+    return due.min { $0.fireMs < $1.fireMs }
 }
 
 // MARK: - Launch at Login
@@ -819,11 +876,15 @@ func instant(_ text: String) -> Int64 {
     return value
 }
 
-func schedulePathArgument(_ arguments: [String]) -> String {
-    if let index = arguments.firstIndex(of: "--schedule-json"), index + 1 < arguments.count {
-        return arguments[index + 1]
+func schedulePathArgument(_ arguments: [String]) -> String? {
+    guard let index = arguments.firstIndex(of: "--schedule-json") else {
+        return scheduleDefaultPath
     }
-    return scheduleDefaultPath
+    let valueIndex = index + 1
+    guard valueIndex < arguments.count else {
+        return nil
+    }
+    return arguments[valueIndex]
 }
 
 func loadSchedule(atPath path: String) -> ScheduleData? {
@@ -839,7 +900,10 @@ func loadSchedule(atPath path: String) -> ScheduleData? {
 
 func runSelfTest() -> Bool {
     selfTestFailures = 0
-    let schedulePath = schedulePathArgument(CommandLine.arguments)
+    guard let schedulePath = schedulePathArgument(CommandLine.arguments) else {
+        FileHandle.standardError.write(Data("self-test: --schedule-json needs a file path\n".utf8))
+        return false
+    }
     guard let schedule = loadSchedule(atPath: schedulePath) else {
         FileHandle.standardError.write(Data("self-test: cannot load schedule at \(schedulePath)\n".utf8))
         return false
@@ -1139,6 +1203,75 @@ func runSelfTest() -> Bool {
     )
     expect(lateAlert?.targetMs == instant("2026-11-30T06:00:00Z"), "a missed lead rolls to the next peak")
 
+    // Regression: a Friday afternoon peak-lead alert formats against its fire
+    // instant, so a Monday 7 AM peak never reads as "Mon 7 AM" in the body.
+    let fridayAfternoon = instant("2026-12-04T10:00:00Z")
+    let mondayPeakAlert = nextAlertEvent(
+        nowMs: fridayAfternoon,
+        leadMinutes: 5,
+        notifyOffPeakStart: false,
+        in: dhaka,
+        schedule: schedule
+    )
+    expect(
+        mondayPeakAlert?.targetMs == instant("2026-12-07T01:00:00Z"),
+        "Friday schedules the Monday peak"
+    )
+    expect(mondayPeakAlert?.body == "2x at 7 AM", "peak lead body formats against the fire instant")
+
+    // Regression: an Off-Peak start at midnight EDT formats against its fire
+    // instant, so it never reads as "tomorrow 12 AM".
+    let lateEdt = instant("2026-07-06T03:59:00Z")
+    let midnightAlert = nextAlertEvent(
+        nowMs: lateEdt,
+        leadMinutes: 0,
+        notifyOffPeakStart: true,
+        in: newYork,
+        schedule: schedule
+    )
+    expect(
+        midnightAlert?.targetMs == instant("2026-07-06T04:00:00Z"),
+        "EDT schedules the midnight Off-Peak start"
+    )
+    expect(midnightAlert?.body == "1x at 12 AM", "off-peak start body formats against the fire instant")
+
+    // Regression: a just-fired alert stays due through the 60 second grace
+    // window even when a switch or wake refreshes before the timer ran.
+    let dueOffPeak = dueAlertEvent(
+        nowMs: offPeakStart + 50,
+        leadMinutes: 0,
+        notifyOffPeakStart: true,
+        schedule: schedule,
+        timeZone: dhaka
+    )
+    expect(dueOffPeak?.key == "off-peak-start-\(offPeakStart)", "a just-fired off-peak alert stays due")
+    let peakFireMs = firstPeak - 5 * 60_000
+    let duePeak = dueAlertEvent(
+        nowMs: peakFireMs + 50,
+        leadMinutes: 5,
+        notifyOffPeakStart: false,
+        schedule: schedule,
+        timeZone: dhaka
+    )
+    expect(duePeak?.key == "peak-lead-\(firstPeak)", "a just-fired peak lead alert stays due")
+    let staleOffPeak = dueAlertEvent(
+        nowMs: offPeakStart + 60_001,
+        leadMinutes: 0,
+        notifyOffPeakStart: true,
+        schedule: schedule,
+        timeZone: dhaka
+    )
+    expect(staleOffPeak == nil, "a stale off-peak alert is not due")
+    let dedupedOffPeak = dueAlertEvent(
+        nowMs: offPeakStart + 50,
+        leadMinutes: 0,
+        notifyOffPeakStart: true,
+        schedule: schedule,
+        timeZone: dhaka,
+        notified: ["off-peak-start-\(offPeakStart)"]
+    )
+    expect(dedupedOffPeak == nil, "a notified alert is not repeated")
+
     expect(
         xmlEscape("a&b<c>\"d\"'e'") == "a&amp;b&lt;c&gt;&quot;d&quot;&apos;e&apos;",
         "XML escaping"
@@ -1177,6 +1310,19 @@ func runSelfTest() -> Bool {
         expect(contrastRatio(NSColor.white, color(hex: hex)) >= 4.5, "white text on \(hex) contrast")
     }
 
+    expect(
+        schedulePathArgument(["--self-test"]) == scheduleDefaultPath,
+        "the self test defaults to the shipped schedule"
+    )
+    expect(
+        schedulePathArgument(["--self-test", "--schedule-json", "/tmp/schedule.json"]) == "/tmp/schedule.json",
+        "the self test honours a schedule override"
+    )
+    expect(
+        schedulePathArgument(["--self-test", "--schedule-json"]) == nil,
+        "a trailing --schedule-json without a value is rejected"
+    )
+
     if selfTestFailures == 0 {
         FileHandle.standardError.write(Data("self-test: all cases passed\n".utf8))
     }
@@ -1213,6 +1359,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var countdownTimer: Timer?
     private var switchTimer: Timer?
     private var alertTimer: Timer?
+    private var pendingAlert: AlertEvent?
     private var notifiedKeys: Set<String> = []
     private var lastPillKey: PillRenderKey?
 
@@ -1537,6 +1684,28 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alertTimer?.invalidate()
         alertTimer = nil
         let now = currentEpochMs()
+
+        // A refresh can cancel a timer that was due a moment ago. Fire the
+        // retained alert immediately when it is still inside the grace window.
+        if let pending = pendingAlert,
+           now >= pending.fireMs,
+           now - pending.fireMs <= 60_000,
+           !notifiedKeys.contains(pending.key) {
+            fireAlert(pending)
+        }
+        pendingAlert = nil
+
+        if let due = dueAlertEvent(
+            nowMs: now,
+            leadMinutes: alertLeadMinutes,
+            notifyOffPeakStart: notifyOffPeakStart,
+            schedule: schedule,
+            timeZone: displayTimeZone,
+            notified: notifiedKeys
+        ) {
+            fireAlert(due)
+        }
+
         guard let event = nextAlertEvent(
             nowMs: now,
             leadMinutes: alertLeadMinutes,
@@ -1546,6 +1715,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ) else {
             return
         }
+        pendingAlert = event
         let delay = max(0.05, Double(event.fireMs - now) / 1000)
         let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
             guard let self else {
@@ -1554,7 +1724,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.fireAlert(event)
             self.scheduleAlertTimer()
         }
-        timer.tolerance = 0.5
+        timer.tolerance = 0
         RunLoop.main.add(timer, forMode: .common)
         alertTimer = timer
     }

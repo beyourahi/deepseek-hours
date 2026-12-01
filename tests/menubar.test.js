@@ -186,6 +186,24 @@ test('the Swift app guards a single instance and a per-user login item', functio
   assert.equal(SWIFT.includes('/Library/LaunchDaemons'), false, 'never writes a system daemon');
 });
 
+test('transition alerts survive a refresh and format against the fire instant', function () {
+  assert.ok(SWIFT.includes('pendingAlert'), 'a pending alert is retained across refreshes');
+  assert.ok(SWIFT.includes('dueAlertEvent'), 'a due alert is re-detected after a switch or wake');
+  assert.ok(SWIFT.includes('notified: notifiedKeys'), 'the due alert check deduplicates by key');
+  assert.ok(
+    SWIFT.includes('formatSwitch(target, fireMs, in: timeZone)'),
+    'alert bodies format against the fire instant'
+  );
+  assert.ok(SWIFT.includes('timer.tolerance = 0'), 'the alert timer fires exactly');
+});
+
+test('the CLI rejects a trailing --schedule-json flag', function () {
+  assert.ok(
+    SWIFT.includes('func schedulePathArgument(_ arguments: [String]) -> String?'),
+    'the schedule path parser can fail'
+  );
+});
+
 test('the Swift app aligns its timers and caches the pill', function () {
   assert.ok(SWIFT.includes('PillRenderKey'), 'the pill render key is cached');
   assert.ok(SWIFT.includes('lastPillKey'), 'the last render key is stored');
@@ -214,6 +232,7 @@ test('install.sh builds, self-tests with the canonical schedule, and bootstraps 
   assert.equal(INSTALL.includes('/Library/LaunchDaemons'), false, 'install.sh never writes a system daemon');
   assert.equal(INSTALL.includes('"/Library/LaunchAgents'), false, 'install.sh never writes a shared LaunchAgents folder');
   assert.equal(INSTALL.includes('plutil -lint'), true, 'the plist is linted');
+  assert.equal(INSTALL.includes('launchctl enable'), true, 're-installs re-enable the agent');
   assert.equal(INSTALL.includes('launchctl bootstrap'), true, 'the agent is bootstrapped');
   assert.equal(INSTALL.includes('launchctl bootout'), true, 're-installs boot the old agent out');
   for (const key of ['RunAtLoad', 'KeepAlive', 'SuccessfulExit', 'ProcessType', 'Interactive']) {
