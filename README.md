@@ -15,7 +15,8 @@ request, or configuration.
 | Saturday and Sunday | Off-Peak 1x |
 
 Peak changes land on the hour at 01:00, 04:00, 06:00, and 10:00 UTC. The widget refreshes on the same
-UTC cadence and shows the local equivalent, such as 7 AM - 10 AM in Dhaka or 5 PM - 8 PM in New York.
+UTC cadence and shows the local equivalent, such as 7 AM - 10 AM in Dhaka or 8 PM - 11 PM EST
+in New York.
 
 ### Parameters
 

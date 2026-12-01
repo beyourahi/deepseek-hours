@@ -122,8 +122,9 @@ function dshHeader(palette) {
  * @returns {boolean}
  */
 function dshSlotPeak(daySchedule, startMs, endMs) {
+  const midMs = startMs + (endMs - startMs) / 2;
   for (const segment of daySchedule.segments) {
-    if (segment.peak && startMs < segment.endMs && endMs > segment.startMs) {
+    if (segment.peak && midMs >= segment.startMs && midMs < segment.endMs) {
       return true;
     }
   }
@@ -313,7 +314,7 @@ function dshAccessoryCircularView(palette, status, tapUrl) {
       <ring value={status.progress} thickness={5} color={palette.accent} trackColor={palette.track} widgetAccentable />
       <vstack alignment="center" spacing={0}>
         <text font="headline" fontWeight="bold" color={palette.accent} widgetAccentable>{status.short}</text>
-        <text font="caption2" color={palette.text}>{status.remainingLabel}</text>
+        <text font="caption2" color={palette.text}>{dshFormatClock(status.nextMs, status.timeZone)}</text>
       </vstack>
     </zstack>
   );

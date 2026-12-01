@@ -73,6 +73,40 @@ test('next-rate copy is explicit instead of a bare until phrase', function () {
   assert.equal(MAIN.includes('dshNextText'), false, 'the old footer helper is gone');
 });
 
+test('circular lock screen shows the invariant next-switch clock instead of a stale duration', function () {
+  const circular = sourceOf('dshAccessoryCircularView');
+  assert.equal(
+    circular.includes('dshFormatClock(status.nextMs, status.timeZone)'),
+    true,
+    'circular renders the next switch clock so projected entries stay accurate'
+  );
+  assert.equal(
+    circular.includes('status.remainingLabel'),
+    false,
+    'circular does not freeze a duration computed at render time'
+  );
+});
+
+test('timeline slots sample the slot midpoint so half-hour offsets paint exact peak hours', function () {
+  const slot = sourceOf('dshSlotPeak');
+  assert.equal(slot.includes('midMs'), true, 'each slot samples one midpoint instant');
+  assert.equal(slot.includes('(endMs - startMs) / 2'), true, 'the midpoint is the slot centre');
+  assert.equal(
+    slot.includes('midMs >= segment.startMs && midMs < segment.endMs'),
+    true,
+    'the midpoint decides the peak state of the whole slot'
+  );
+});
+
+test('README states the real New York local peak hours', function () {
+  assert.equal(README.includes('5 PM - 8 PM in New York'), false, 'the shifted New York peak hours are gone');
+  assert.equal(
+    README.includes('8 PM - 11 PM EST'),
+    true,
+    'README maps 01:00 - 04:00 UTC to 8 PM - 11 PM EST'
+  );
+});
+
 test('small and medium use the native progress bar and lock screen uses the ring', function () {
   assert.equal(MAIN.includes('<progress'), true, 'main.jsx renders a progress bar');
   assert.equal(MAIN.includes('<ring'), true, 'main.jsx renders a ring');
