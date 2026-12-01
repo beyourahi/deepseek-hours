@@ -67,9 +67,27 @@ test('main.jsx has no all-caps brand, emoji, or retired families', function () {
   }
 });
 
-test('next-rate copy is explicit instead of a bare until phrase', function () {
-  assert.equal(MAIN.includes('status.nextRateLabel'), true, 'the explicit next-rate label is rendered');
-  assert.equal(MAIN.includes("'until ' + status.nextLabel"), false, 'the bare until phrase is gone');
+test('timer subtitles use the until copy in small, medium, and lock screen views', function () {
+  assert.equal(MAIN.includes('status.nextRateLabel'), false, 'the redundant rate prefix is gone');
+  assert.equal(
+    (MAIN.match(/status\.untilLabel/g) || []).length,
+    4,
+    'exactly the four timer views render the until copy'
+  );
+  for (const name of ['dshSmallView', 'dshMediumView', 'dshAccessoryRectangularView', 'dshAccessoryInlineView']) {
+    const view = sourceOf(name);
+    assert.equal(view.includes('status.untilLabel'), true, name + ' renders the until subtitle');
+    assert.equal(view.includes('status.nextRateLabel'), false, name + ' drops the rate prefix');
+  }
+  for (const name of ['dshSmallView', 'dshMediumView', 'dshAccessoryRectangularView']) {
+    assert.equal(sourceOf(name).includes('{status.untilLabel}'), true, name + ' binds the until copy');
+  }
+  const inline = sourceOf('dshAccessoryInlineView');
+  assert.equal(
+    inline.includes("'DeepSeek ' + status.short + ' - ' + status.untilLabel"),
+    true,
+    'inline keeps the compact DeepSeek prefix'
+  );
   assert.equal(MAIN.includes('dshNextText'), false, 'the old footer helper is gone');
 });
 
