@@ -9,3 +9,4 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 rm -f "$PLIST"
 rm -rf "$HOME/Library/Application Support/deepseek-hours"
+defaults delete "$LABEL" 2>/dev/null || true
